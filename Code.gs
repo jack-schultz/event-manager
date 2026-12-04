@@ -48,12 +48,15 @@ const EVENT_TYPES = ['General Meeting', 'Workshop', 'Sponsored Event', 'Social',
 const DROPDOWN_HEADER_ROW = 3;
 const DROPDOWN_BANNER = "Add new entries below (DON'T REMOVE PREVIOUS VALID ENTRIES)";
 const DROPDOWN_NOTE = 'Note: the "TBD" and "No ..." options are deliberately specific, so an event created with one of them can be found (searched for) and updated properly when it changes.';
-// [heading on Dropdown Options, Events column it feeds, strict?, starting options (only written when the tab is first created)]
+// [heading on Dropdown Options, Events column it feeds, strict?, starting options (only written when the tab is first created),
+//  keep? (set the dropdown only if the column has none, so a hand-ticked "Allow multiple selections" survives setup)]
 const DROPDOWN_LISTS = [
   ['Sponsors', 'Sponsor', true, ['Sponsors TBD', 'No Sponsors', 'Example Sponsor 1', 'Example Sponsor 2', 'Example Sponsor 3']],
   ['Locations', 'Venue', true, ['Venue TBD', 'Example Venue 1', 'Example Venue 2', 'Example Venue 3', 'Example Venue 4']],
   ['Collaborators', 'Collaborators', false, ['Collaborators TBD', 'No Collaborators', 'Example Collaborator 1', 'Example Collaborator 2', 'Example Collaborator 3']],
+  ['Officers', 'Event Officers Discord IDs', false, ['Example Name (paste their Discord user ID here)'], true],
 ];
+const OFFICERS_HELP = 'Pick one or more officers from the Officers list on Dropdown Options (Name (Discord ID)), or paste Discord user IDs. To pick several: Data > Data validation > this rule > tick Allow multiple selections (once).';
 // Pre-filled into empty Events rows (rows with no event yet) by First-time setup.
 const EVENT_ROW_DEFAULTS = { 'Venue': 'Venue TBD', 'Sponsor': 'Sponsors TBD' };
 const HEADER_NOTES = {
@@ -64,7 +67,7 @@ const HEADER_NOTES = {
   "End Time": "Time of day, e.g. 8:00 PM. Blank = 2 hours after the start on the calendar. Used as {{END_TIME}}. Changed later? Run Update selected event.",
   "Tentative Bookings": "Optional, for your own notes (e.g. rooms or dates held but not confirmed). Not used by the script.",
   "Venue": "Pick from the dropdown - add new venues to the Locations list on the Dropdown Options tab. Used as {{VENUE}} and as the calendar location. Changed later? Run Update selected event.",
-  "Event Officers Discord IDs": "Discord user IDs of the officers organising this event, separated by commas (can be blank; the first 10 are used). They are @mentioned in every Discord notification for the event. Keep this column as Plain text. After changing it, run Update selected event to announce who was added or removed. (Discord: turn on Developer Mode, right-click a person > Copy User ID.)",
+  "Event Officers Discord IDs": "The officers organising this event (can be blank; the first 10 are used). Pick them from the dropdown - add people to the Officers list on the Dropdown Options tab as Name (Discord ID), e.g. Alex Smith (123456789012345678). You can also paste bare Discord user IDs, separated by commas. Only the IDs are used; the names are just for you. To pick several officers in one cell, turn on multiple selections once: select this column > Data > Data validation > click the rule > tick Allow multiple selections > Done (First-time setup leaves that rule alone). They are @mentioned in every Discord notification for the event. Keep this column as Plain text. After changing it, run Update selected event to announce who was added or removed. (Discord: turn on Developer Mode, right-click a person > Copy User ID.)",
   "Type": "Optional. What kind of event it is (dropdown). Not used by the script. The list is pre-filled with example types from the script (EVENT_TYPES in Code.gs); First-time setup resets the dropdown to that list, so change it there.",
   "Sponsor": "Optional. Pick from the dropdown - add new sponsors to the Sponsors list on the Dropdown Options tab. Not used by the script.",
   "Collaborators": "Optional. Other clubs running the event with you. Pick from the dropdown (the Collaborators list on the Dropdown Options tab) or type your own. Not used by the script.",
@@ -298,7 +301,7 @@ function setupSheets() {
   );
 }
 
-const HELP_VERSION = '2026-12-04k';
+const HELP_VERSION = '2026-12-04m';
 const HELP_LINES = [
  [
   "Club Event Manager - how to use this sheet",
@@ -345,7 +348,7 @@ const HELP_LINES = [
   "h2"
  ],
  [
-  "1. On the Events tab add a row: Event Name, Date, Start Time, End Time, Venue and Event Officers Discord IDs. If a Catering Order template is set, a Catering Order sheet is made for every event - if the event needs no catering, just don't use it. Leave Status blank. Semester is optional. Tentative Bookings, Type, Sponsor, Collaborators and Notes / Comments are for the committee - the script doesn't use them.",
+  "1. On the Events tab add a row: Event Name, Date, Start Time, End Time, Venue and Event Officers Discord IDs (pick officers from the dropdown). If a Catering Order template is set, a Catering Order sheet is made for every event - if the event needs no catering, just don't use it. Leave Status blank. Semester is optional. Tentative Bookings, Type, Sponsor, Collaborators and Notes / Comments are for the committee - the script doesn't use them.",
   "p"
  ],
  [
@@ -505,6 +508,10 @@ const HELP_LINES = [
   "p"
  ],
  [
+  "- Discord set up after the event was created: if Config > Discord Webhook URL was added later, Update makes the Discord forum post (with the semester and year tags); if Discord Server ID was added later, it fills in the Discord Thread link; if the public Discord events were set up later, it adds the event to the public server (when it is within Discord Events Days Ahead).",
+  "p"
+ ],
+ [
   "Before anything changes, a popup lists exactly what will happen (including how many times each piece of text will be replaced) so you can cancel. Afterwards a report lists each step with a tick or a warning. An update never deletes a Drive file - only Delete selected event does that (it moves the folder to the Drive bin). The clash check only runs when the date changes.",
   "p"
  ],
@@ -593,7 +600,11 @@ const HELP_LINES = [
   "p"
  ],
  [
-  "- Dropdown Options: the lists behind the Sponsor, Venue (Locations) and Collaborators dropdowns. Add new entries at the bottom of a list; don't remove entries that events already use. Venue and Sponsor only accept values from their list; Collaborators also accepts your own text.",
+  "- Dropdown Options: the lists behind the Sponsor, Venue (Locations), Collaborators and Event Officers (Officers) dropdowns. Add new entries at the bottom of a list; don't remove entries that events already use. Venue and Sponsor only accept values from their list; Collaborators and Officers also accept your own text.",
+  "p"
+ ],
+ [
+  "- Officers list: one person per row as Name (Discord ID), e.g. Alex Smith (123456789012345678). Only the number is used, so the name can be anything. To pick several officers in one cell, turn on multiple selections once: on Events select the Event Officers Discord IDs column > Data > Data validation > click the rule > tick Allow multiple selections > Done. First-time setup never undoes this (if you delete the rule, setup puts a fresh one back).",
   "p"
  ],
  [
@@ -669,7 +680,7 @@ const HELP_LINES = [
   "p"
  ],
  [
-  "- Pre-filled examples - change them to suit your club: the Type dropdown list (set by the script; First-time setup resets it, so ask whoever maintains the script to change it), the 7 tasks on the Timeline Template (only added when that tab is empty), the \"Example …\" entries on Dropdown Options (only added when that tab is first made - replace them), Venue TBD / Sponsors TBD in empty Events rows, and the Config defaults (Public Events Days Ahead 14, Public Events Max 10, Reminder Lead Days 7, Discord Events Days Ahead 14, Semester Start Months 1,7, Tag rows for 2026-2028).",
+  "- Pre-filled examples - change them to suit your club: the Type dropdown list (set by the script; First-time setup resets it, so ask whoever maintains the script to change it), the 7 tasks on the Timeline Template (only added when that tab is empty), the \"Example …\" entries on Dropdown Options (and the Officers example) (only added when that tab is first made - replace them), Venue TBD / Sponsors TBD in empty Events rows, and the Config defaults (Public Events Days Ahead 14, Public Events Max 10, Reminder Lead Days 7, Discord Events Days Ahead 14, Semester Start Months 1,7, Tag rows for 2026-2028).",
   "p"
  ],
  [
@@ -745,7 +756,7 @@ function setupDropdownOptions_(ss) {
       sh.getRange(DROPDOWN_HEADER_ROW + 1, i + 1, d[3].length, 1).setValues(d[3].map(v => [v]));
     });
     sh.getRange(DROPDOWN_HEADER_ROW + 1, DROPDOWN_LISTS.length + 1).setValue(DROPDOWN_NOTE);
-    [150, 260, 165].forEach((w, i) => sh.setColumnWidth(i + 1, w));
+    [150, 260, 165, 260].forEach((w, i) => sh.setColumnWidth(i + 1, w));
     sh.setFrozenRows(DROPDOWN_HEADER_ROW);
   } else {
     const map = dropdownHeaderMap_(sh);
@@ -753,6 +764,11 @@ function setupDropdownOptions_(ss) {
       if (map[d[0]]) return;
       const used = Object.keys(map).map(k => map[k]);
       const col = used.length ? Math.max.apply(null, used) + 1 : 1;
+      const below = sh.getRange(DROPDOWN_HEADER_ROW + 1, col);
+      if (below.getValue() === DROPDOWN_NOTE) {                     // the note sat next to the lists: move it out of the new list
+        sh.getRange(DROPDOWN_HEADER_ROW + 1, col + 1).setValue(DROPDOWN_NOTE);
+        below.setValue('');
+      }
       sh.getRange(DROPDOWN_HEADER_ROW, col).setValue(d[0]).setFontWeight('bold');
       map[d[0]] = col;
     });
@@ -768,7 +784,9 @@ function dropdownHeaderMap_(sh) {
   return map;
 }
 
-/** Type dropdown, plus Venue / Sponsor / Collaborators dropdowns that read their options from the Dropdown Options tab. */
+/** Type dropdown, plus Venue / Sponsor / Collaborators / Officers dropdowns that read their options from the Dropdown Options tab.
+ *  "keep" lists (Officers) are only set when the column has no rule yet: Apps Script can't set "Allow multiple selections",
+ *  so a rule the committee ticked it on by hand must not be replaced. */
 function setupEventDropdowns_(events, dropdowns) {
   const map = headerMap_(events);
   const rows = Math.max(events.getMaxRows() - 1, 1);
@@ -778,9 +796,11 @@ function setupEventDropdowns_(events, dropdowns) {
   const optionRows = Math.max(dropdowns.getMaxRows() - DROPDOWN_HEADER_ROW, 1);
   DROPDOWN_LISTS.forEach(d => {
     if (!dmap[d[0]] || !map[d[1]]) return;
+    if (d[4] && events.getRange(2, map[d[1]]).getDataValidation()) return;
     const source = dropdowns.getRange(DROPDOWN_HEADER_ROW + 1, dmap[d[0]], optionRows, 1);
-    events.getRange(2, map[d[1]], rows, 1).setDataValidation(
-      SpreadsheetApp.newDataValidation().requireValueInRange(source, true).setAllowInvalid(!d[2]).build());
+    let rule = SpreadsheetApp.newDataValidation().requireValueInRange(source, true).setAllowInvalid(!d[2]);
+    if (d[1] === 'Event Officers Discord IDs') rule = rule.setHelpText(OFFICERS_HELP);
+    events.getRange(2, map[d[1]], rows, 1).setDataValidation(rule.build());
   });
 }
 
@@ -865,22 +885,8 @@ function createSelectedEvent() {
     // ---- Discord forum tags (semester + year). Tags can only be set when the post is created.
     let appliedTags = [];
     if (cfg['Discord Webhook URL'] && !ev['Thread ID']) {
-      const missing = [];
-      tagLabelsFor_(ev, cfg).forEach(label => {
-        const id = idsFrom_(cfg['Tag: ' + label])[0];
-        if (id) appliedTags.push(id); else missing.push(label);
-      });
-      if (missing.length) {
-        addConfigTagRows_(missing);
-        const r = ui.alert('Discord tag needed',
-          'No tag ID is set for: ' + missing.join(', ') + '.\n\n' +
-          '1. In your Discord forum channel, create a tag named exactly that.\n' +
-          '2. Paste its ID into the matching "Tag: …" row on the Config tab (a blank row has been added for you).\n\n' +
-          'Choose YES to create the event now WITHOUT ' + (missing.length > 1 ? 'those tags' : 'that tag') +
-          ' (Discord does not let this script add tags to a post later), or NO to stop so you can add the tag first.',
-          ui.ButtonSet.YES_NO);
-        if (r !== ui.Button.YES) return;
-      }
+      appliedTags = discordTagsFor_(cfg, ev, ui, 'create the event');
+      if (!appliedTags) return;
     }
 
     const name = cleanName_(ev['Event Name']);
@@ -942,7 +948,7 @@ function createSelectedEvent() {
         const threadId = createDiscordPost_(cfg, ev, name, links, timeline, appliedTags);
         set_(sheet, row, map, 'Thread ID', threadId);
         if (cfg['Discord Server ID']) {
-          set_(sheet, row, map, 'Discord Thread', 'https://discord.com/channels/' + cfg['Discord Server ID'] + '/' + threadId);
+          set_(sheet, row, map, 'Discord Thread', discordThreadLink_(cfg, threadId));
         }
       } catch (e) {
         discordNote = '\n\nThe Discord post failed: ' + e.message;
@@ -1023,9 +1029,22 @@ function updateSelectedEvent() {
 
     const discordEventChanged = discordEventsOn_(cfg) && !!ev['Discord Event ID'] &&
       String(ev['Applied Discord Event'] || '') !== String(discordEventPayload_(ev).fp || '');
+    // Discord set up on Config after the event was created
+    const postMissing = !!cfg['Discord Webhook URL'] && !ev['Thread ID'];
+    const linkMissing = !!ev['Thread ID'] && !ev['Discord Thread'] && !!discordThreadLink_(cfg, ev['Thread ID']);
+    const publicEventMissing = discordEventsOn_(cfg) && !ev['Discord Event ID'] && ev['Status'] === 'Created' &&
+      discordEventInWindow_(cfg, ev['Date']);
     const nothing = !plan.changes.length && !plan.warnings.length && !nameChanged && !missingFiles.length && !resuming &&
-      !officersAdded.length && !officersRemoved.length && oldFolderName === folderNameNow && !discordEventChanged;
+      !officersAdded.length && !officersRemoved.length && oldFolderName === folderNameNow && !discordEventChanged &&
+      !postMissing && !linkMissing && !publicEventMissing;
     if (nothing) { ui.alert('Nothing has changed since this event was created or last updated.'); return; }
+
+    // tags can only be set when a post is made, so ask about missing tag IDs before the dry run
+    let newPostTags = [];
+    if (postMissing && prog.done.indexOf('Discord post') < 0) {
+      newPostTags = discordTagsFor_(cfg, ev, ui, 'make the Discord post');
+      if (!newPostTags) return;
+    }
 
     // ---- clash check (only when the date moved)
     if (dateChanged) {
@@ -1051,7 +1070,10 @@ function updateSelectedEvent() {
     if (officersAdded.length || officersRemoved.length) {
       msg.push('• Officers: ' + (officersAdded.length ? officersAdded.length + ' added' : '') + (officersAdded.length && officersRemoved.length ? ', ' : '') + (officersRemoved.length ? officersRemoved.length + ' removed' : ''), '');
     }
+    if (postMissing) msg.push('• Discord post: made now in the forum channel (Discord was set up after this event was created).', '');
+    if (linkMissing) msg.push('• Discord Thread: the link to the Discord post is filled in.', '');
     if (discordEventChanged) msg.push('• The event on the public Discord server is updated (name, time, venue, Public Description).', '');
+    if (publicEventMissing) msg.push('• The event is added to the public Discord server (if it has a Start Time).', '');
     if (plan.warnings.length) msg.push('Notes:', ...plan.warnings.map(w => '• ' + w), '');
     msg.push('No files are deleted by an update. Continue?');
     if (ui.alert('Update "' + ev['Event Name'] + '"?', msg.join('\n'), ui.ButtonSet.YES_NO) !== ui.Button.YES) return;
@@ -1161,8 +1183,29 @@ function updateSelectedEvent() {
       });
     }
 
+    // ---- Discord post made now if Discord was set up after the event was created (it shows the current details)
+    let postMadeNow = false;
+    if (postMissing) {
+      step('Discord post', () => {
+        const threadId = createDiscordPost_(cfg, ev, name, linksFromEvent_(ev), timeline, newPostTags);
+        set_(sheet, row, map, 'Thread ID', threadId);
+        ev['Thread ID'] = threadId;
+        const link = discordThreadLink_(cfg, threadId);
+        if (link) { set_(sheet, row, map, 'Discord Thread', link); ev['Discord Thread'] = link; }
+        postMadeNow = true;
+        return '✓ Discord post: made' + (link ? ' - ' + link : '');
+      });
+    } else if (linkMissing) {
+      step('Discord link', () => {
+        const link = discordThreadLink_(cfg, ev['Thread ID']);
+        set_(sheet, row, map, 'Discord Thread', link);
+        ev['Discord Thread'] = link;
+        return '✓ Discord Thread: link filled in';
+      }, { always: true });
+    }
+
     // ---- Discord: a note about what changed, and the first message refreshed
-    if (cfg['Discord Webhook URL'] && ev['Thread ID']) {
+    if (cfg['Discord Webhook URL'] && ev['Thread ID'] && !postMadeNow && !postMissing) {
       step('Discord', () => {
         const notes = plan.changes.map(c => c.label + ': ' + (c.old || '(blank)') + ' → ' + (c.new || '(blank)'));
         if (nameChanged) notes.push('Name: ' + oldName + ' → ' + name);
@@ -1918,6 +1961,16 @@ function discordEventLink_(cfg, id) {
  *   Created, has an event      -> edited when something changed (even if the date moved out of the window), until it has ended
  *   anything else              -> left alone (Discord ends external events by itself)
  */
+function discordEventsDays_(cfg) { return Math.max(1, Number(cfg['Discord Events Days Ahead']) || 14); }
+
+/** True when the date is between today and Config > Discord Events Days Ahead (the window in which public Discord events are made). */
+function discordEventInWindow_(cfg, date) {
+  if (!(date instanceof Date)) return false;
+  const today = startOfDay_(new Date());
+  const day = startOfDay_(date);
+  return day >= today && day <= addDays_(today, discordEventsDays_(cfg));
+}
+
 function syncDiscordEventRow_(cfg, sheet, row, map, ev) {
   const base = '/guilds/' + encodeURIComponent(cfg['Discord Events Server ID']) + '/scheduled-events';
   let id = String(ev['Discord Event ID'] || '').trim();
@@ -1937,10 +1990,8 @@ function syncDiscordEventRow_(cfg, sheet, row, map, ev) {
   if (ev['Status'] !== 'Created' || !(ev['Date'] instanceof Date)) return { kind: 'none', line: '' };
 
   const now = new Date();
-  const today = startOfDay_(now);
-  const days = Math.max(1, Number(cfg['Discord Events Days Ahead']) || 14);
-  const day = startOfDay_(ev['Date']);
-  const inWindow = day >= today && day <= addDays_(today, days);
+  const days = discordEventsDays_(cfg);
+  const inWindow = discordEventInWindow_(cfg, ev['Date']);
   if (!id && !inWindow) return { kind: 'none', line: '' };
 
   const want = discordEventPayload_(ev);
@@ -2484,6 +2535,33 @@ function buildDiscordContent_(ev, name, links, timeline) {
   lines.push('', '**Timeline**');
   timeline.forEach(t => lines.push('• ' + fmt_(t.due, 'EEE d MMM') + ' — ' + t.task + (t.owner ? ' (' + t.owner + ')' : '')));
   return lines.join('\n').slice(0, 2000);
+}
+
+/**
+ * Forum tag IDs (semester + year) for a new Discord post. If a tag ID is missing, adds a blank "Tag: …" row to Config and
+ * asks whether to go ahead without it. Returns the tag IDs, or null when the user chose to stop.
+ */
+function discordTagsFor_(cfg, ev, ui, verb) {
+  const tags = [], missing = [];
+  tagLabelsFor_(ev, cfg).forEach(label => {
+    const id = idsFrom_(cfg['Tag: ' + label])[0];
+    if (id) tags.push(id); else missing.push(label);
+  });
+  if (!missing.length) return tags;
+  addConfigTagRows_(missing);
+  const r = ui.alert('Discord tag needed',
+    'No tag ID is set for: ' + missing.join(', ') + '.\n\n' +
+    '1. In your Discord forum channel, create a tag named exactly that.\n' +
+    '2. Paste its ID into the matching "Tag: …" row on the Config tab (a blank row has been added for you).\n\n' +
+    'Choose YES to ' + verb + ' now WITHOUT ' + (missing.length > 1 ? 'those tags' : 'that tag') +
+    ' (Discord does not let this script add tags to a post later), or NO to stop so you can add the tag first.',
+    ui.ButtonSet.YES_NO);
+  return r === ui.Button.YES ? tags : null;
+}
+
+/** Discord thread link for the Discord Thread column ('' when Config > Discord Server ID is blank). */
+function discordThreadLink_(cfg, threadId) {
+  return cfg['Discord Server ID'] && threadId ? 'https://discord.com/channels/' + cfg['Discord Server ID'] + '/' + threadId : '';
 }
 
 function createDiscordPost_(cfg, ev, name, links, timeline, appliedTags) {

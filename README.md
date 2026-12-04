@@ -65,6 +65,8 @@ Dropdown Options. The Log tab starts hidden (**View > Hidden sheets > Log**). Th
 ### 4. Prepare Discord
 
 Turn on **Developer Mode** (User Settings > Advanced) so you can right-click > Copy ID on servers, channels and users.
+Set Discord up after creating some events? Run **Update selected event** on each one: it makes the missing forum post,
+fills in the Discord Thread link and adds the public Discord event.
 
 1. **Internal forum channel** (committee only): Channel settings > Integrations > Webhooks > New Webhook > Copy Webhook URL.
 2. **Forum tags**: in the forum channel create tags for each semester (Semester 1, Semester 2, … – none if Semester Start
@@ -76,6 +78,11 @@ Turn on **Developer Mode** (User Settings > Advanced) so you can right-click > C
    2. OAuth2 > URL Generator: scope `bot`, permissions **Create Events** and **Manage Events**. Open the URL and add
       the bot to the public server. The bot never needs to be online.
    3. Copy the public server's ID.
+5. **Officers list**: on the **Dropdown Options** tab, fill the **Officers** column with one committee member per row as
+   `Name (Discord user ID)`, e.g. `Alex Smith (123456789012345678)` (right-click the person > Copy User ID). Only the number
+   is used. Then turn on picking several officers per event, once: on **Events** select the **Event Officers Discord IDs**
+   column > **Data > Data validation** > click the rule > tick **Allow multiple selections** > **Done**. Apps Script can't
+   tick this itself; First-time setup leaves the rule alone afterwards. Pasting bare IDs (comma-separated) still works.
 
 ### 5. Fill in the Config tab
 
@@ -123,7 +130,7 @@ If the link shows "page not found" on a Google Workspace (e.g. uni) account, che
 ### 8. Test it
 
 For your first run, point the Config at a **test** Drive folder, calendar and Discord channel. Add a row on the Events tab (name, date, start/end time,
-venue, officers' Discord IDs), select it and run **Events > Create selected event**. Check the **Log** tab (View > Hidden sheets) if
+venue, officers from the dropdown), select it and run **Events > Create selected event**. Check the **Log** tab (View > Hidden sheets) if
 anything goes wrong.
 
 ## What's pre-filled (change to suit your club)
@@ -134,7 +141,7 @@ First-time setup fills in examples and defaults so the sheet works straight away
 |---|---|---|
 | Events > **Type** dropdown | General Meeting, Workshop, Sponsored Event, Social, Panel, Hackathon, Quiz, Club Promotion, Industry Night | Every setup run – the list is `EVENT_TYPES` in `Code.gs`, so edit it there (edits made in the sheet's data validation are reset) |
 | **Timeline Template** | 7 example tasks: Confirm date and venue (−56 days), Advertising design done (−10), Catering order submitted (−7), Social media post live (−7), Slides complete (−4), Run sheet finalised (−2), Send feedback form (+1), with owners like Event Manager, Design Team, Social Team | Only when the tab is empty |
-| **Dropdown Options** | "Example Sponsor/Venue/Collaborator 1…" plus Sponsors TBD, No Sponsors, Venue TBD, Collaborators TBD, No Collaborators | Only when the tab is first created. Replace the Example entries; keep the TBD/No ones |
+| **Dropdown Options** | "Example Sponsor/Venue/Collaborator 1…", "Example Name (paste their Discord user ID here)" under Officers, plus Sponsors TBD, No Sponsors, Venue TBD, Collaborators TBD, No Collaborators | Only when the tab is first created. Replace the Example entries; keep the TBD/No ones |
 | Empty **Events** rows | Venue = Venue TBD, Sponsor = Sponsors TBD | Every setup run (empty rows only) |
 | **Config** defaults | Public Events Days Ahead 14, Public Events Max 10, Reminder Lead Days 7, Discord Events Days Ahead 14, Semester Start Months 1,7, blank Tag rows for 2026–2028 | When the row is first added; your values are never overwritten |
 

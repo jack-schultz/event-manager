@@ -17,7 +17,7 @@ test('fresh setup lays out Events in EVENT_HEADERS order and creates Dropdown Op
   const dd = h.ss.getSheetByName('Dropdown Options');
   assert.ok(dd, 'Dropdown Options tab missing');
   assert.strictEqual(dd.getRange(1, 1).getValue(), h.consts.DROPDOWN_BANNER);
-  assert.deepStrictEqual(Array.from(dd.getRange(3, 1, 1, 3).getValues()[0]), ['Sponsors', 'Locations', 'Collaborators']);
+  assert.deepStrictEqual(Array.from(dd.getRange(3, 1, 1, 4).getValues()[0]), ['Sponsors', 'Locations', 'Collaborators', 'Officers']);
   assert.strictEqual(dd.getRange(4, 2).getValue(), 'Venue TBD');
   assert.strictEqual(dd.getRange(5, 1).getValue(), 'No Sponsors');
 
@@ -31,6 +31,42 @@ test('fresh setup lays out Events in EVENT_HEADERS order and creates Dropdown Op
   dd.getRange(9, 2).setValue('My Venue');
   h.ctx.setupSheets();
   assert.strictEqual(dd.getRange(9, 2).getValue(), 'My Venue');
+});
+
+test('Officers dropdown: set on a fresh sheet, then left alone so a hand-ticked multi-select survives', () => {
+  const h = loadCodeGs();
+  h.ctx.setupSheets();
+  const ev = h.ss.getSheetByName('Events');
+  const map = h.ctx.headerMap_(ev);
+  assert.ok(ev.getRange(2, map['Event Officers Discord IDs']).getDataValidation(), 'officers column has no dropdown');
+  assert.strictEqual(h.ss.getSheetByName('Dropdown Options').getRange(4, 4).getValue(), 'Example Name (paste their Discord user ID here)');
+
+  const manual = { manual: true };            // stands for the rule after "Allow multiple selections" was ticked by hand
+  ev.getRange(2, map['Event Officers Discord IDs'], 999, 1).setDataValidation(manual);
+  ev.getRange(2, map['Venue'], 999, 1).setDataValidation(manual);
+  h.ctx.setupSheets();
+  assert.strictEqual(ev.getRange(2, map['Event Officers Discord IDs']).getDataValidation(), manual);
+  assert.notStrictEqual(ev.getRange(2, map['Venue']).getDataValidation(), manual, 'other dropdowns are still rebuilt');
+});
+
+test('an existing Dropdown Options tab gets the Officers list, and the note moves out of its way', () => {
+  const h = loadCodeGs();
+  const dd = h.ss.insertSheet('Dropdown Options');
+  dd.getRange(3, 1, 1, 3).setValues([['Sponsors', 'Locations', 'Collaborators']]);
+  dd.getRange(4, 1).setValue('My Sponsor');
+  dd.getRange(4, 4).setValue(h.consts.DROPDOWN_NOTE);
+  h.ctx.setupSheets();
+  assert.strictEqual(dd.getRange(3, 4).getValue(), 'Officers');
+  assert.strictEqual(dd.getRange(4, 4).getValue(), '');
+  assert.strictEqual(dd.getRange(4, 5).getValue(), h.consts.DROPDOWN_NOTE);
+  assert.strictEqual(dd.getRange(4, 1).getValue(), 'My Sponsor');
+});
+
+test('officer IDs are read from "Name (ID)" dropdown picks', () => {
+  const h = loadCodeGs();
+  assert.deepStrictEqual(Array.from(h.ctx.idsFrom_('Alex Smith (111111111111111111), Sam Lee (222222222222222222)')),
+    ['111111111111111111', '222222222222222222']);
+  assert.deepStrictEqual(Array.from(h.ctx.idsFrom_('Example Name (paste their Discord user ID here)')), []);
 });
 
 test('setup on an older sheet adds new columns in place, fixes the typo, and leaves events alone', () => {

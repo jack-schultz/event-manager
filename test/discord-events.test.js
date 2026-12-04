@@ -176,3 +176,18 @@ test('Discord errors are reported with a hint and logged as FAILED', () => {
   const log = s.h.ss.getSheetByName('Log').getRange(2, 1, 20, 7).getValues();
   assert.ok(log.some(x => x[2] === 'discord events' && x[5] === 'FAILED'));
 });
+
+test('Update adds the public Discord event when the events server was set up after the event was created', () => {
+  const { h, today, add, get, botCalls } = setup();
+  const r = add({ 'Event Name': 'Quiz Night', 'Date': h.ctx.addDays_(today, 3), 'Event ID': 'fold1', 'Status': 'Created',
+    'Start Time': new Date(1899, 11, 30, 18, 0), 'End Time': new Date(1899, 11, 30, 20, 0) });
+  const folderName = h.ctx.fmt_(h.ctx.addDays_(today, 3), 'yyyy-MM-dd') + ' Quiz Night';
+  h.ctx.DriveApp = { getFolderById: () => ({ getName: () => folderName, setName: () => {}, moveTo: () => {}, getUrl: () => 'https://f' }) };
+  h.ctx.ensureParentFolder_ = () => ({});
+  h.select('Events', r);
+  h.answer('YES');
+  h.ctx.updateSelectedEvent();
+  assert.ok(h.alerts.find(a => /added to the public Discord server/.test(a)), h.alerts.join('\n'));
+  assert.strictEqual(botCalls().filter(c => c.method === 'post').length, 1);
+  assert.match(String(get(r, 'Discord Event ID')), /^7/);
+});

@@ -99,6 +99,8 @@ class FakeRange {
   setValue(x) { for (let i = 0; i < this.nr; i++) for (let j = 0; j < this.nc; j++) this.sh.put(this.r + i, this.c + j, x); return this.p; }
   clear() { for (let i = 0; i < this.nr; i++) for (let j = 0; j < this.nc; j++) if (this.sh.data[this.r + i - 1]) this.sh.data[this.r + i - 1][this.c + j - 1] = ''; return this.p; }
   setNote(n) { this.sh.notes[this.r + ',' + this.c] = n; return this.p; }
+  setDataValidation(rule) { this.sh.rules = this.sh.rules || {}; for (let i = 0; i < this.nr; i++) for (let j = 0; j < this.nc; j++) this.sh.rules[(this.r + i) + ',' + (this.c + j)] = rule; return this.p; }
+  getDataValidation() { return (this.sh.rules && this.sh.rules[this.r + ',' + this.c]) || null; }
   insertCheckboxes() { for (let i = 0; i < this.nr; i++) if (this.sh.cell(this.r + i, this.c) === '') this.sh.put(this.r + i, this.c, false); return this.p; }
 }
 class FakeSpreadsheet {
@@ -182,7 +184,7 @@ function loadCodeGs(opts) {
   vm.createContext(ctx);
   const src = fs.readFileSync(path.join(__dirname, '..', 'Code.gs'), 'utf8');
   // top-level const/let are not visible as context properties, so expose the ones tests want
-  vm.runInContext(src + '\n;globalThis.__consts = { TAB, EVENT_HEADERS, DROPDOWN_LISTS, DROPDOWN_BANNER, TASK_HEADERS, TEMPLATE_HEADERS, CONFIG_KEYS, CONFIG_GROUPS, HEADER_NOTES, HELP_LINES, HELP_VERSION };', ctx, { filename: 'Code.gs' });
+  vm.runInContext(src + '\n;globalThis.__consts = { TAB, EVENT_HEADERS, DROPDOWN_LISTS, DROPDOWN_BANNER, DROPDOWN_NOTE, TASK_HEADERS, TEMPLATE_HEADERS, CONFIG_KEYS, CONFIG_GROUPS, HEADER_NOTES, HELP_LINES, HELP_VERSION };', ctx, { filename: 'Code.gs' });
 
   return {
     ctx, ss, fetches, alerts, logs, props, consts: ctx.__consts,

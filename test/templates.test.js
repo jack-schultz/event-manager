@@ -142,3 +142,57 @@ test('the Discord post only links files that exist', () => {
   assert.match(text, /\[Slides\]\(<https:\/\/s>\)/);
   assert.doesNotMatch(text, /Event Details|Feedback form|Catering order/);
 });
+
+test('Update makes the Discord post when the webhook was set after the event was created', () => {
+  const s = setup();
+  setConfig(s.h, { 'Root Folder ID': s.d.root.getId() });
+  s.add({ 'Event Name': 'Quiz Night', 'Date': new Date(2027, 2, 12) });
+  s.h.ctx.createSelectedEvent();
+  assert.strictEqual(s.get('Thread ID'), '');
+  assert.strictEqual(s.h.fetches.length, 0);
+
+  setConfig(s.h, {
+    'Discord Webhook URL': 'https://discord.com/api/webhooks/1/abc', 'Discord Server ID': '555555555555555555',
+    'Tag: Semester 1': '100000000000000001', 'Tag: 2027': '100000000000000002',
+  });
+  s.h.answer('YES');
+  s.h.ctx.updateSelectedEvent();
+  assert.ok(s.h.alerts.find(a => /Discord post: made now/.test(a)), 'dry run lists the post');
+  const posts = s.h.fetches.filter(f => f.method === 'post' && f.url.startsWith('https://discord.com/api/webhooks/1/abc'));
+  assert.strictEqual(posts.length, 1, 'one post, no separate "Event updated" note');
+  assert.strictEqual(posts[0].payload.thread_name, '2027-03-12 Quiz Night');
+  assert.deepStrictEqual(Array.from(posts[0].payload.applied_tags), ['100000000000000001', '100000000000000002']);
+  assert.strictEqual(String(s.get('Thread ID')), '222222222222222222');
+  assert.strictEqual(s.get('Discord Thread'), 'https://discord.com/channels/555555555555555555/222222222222222222');
+  assert.match(s.h.alerts.pop(), /✓ Discord post: made/);
+
+  s.h.ctx.updateSelectedEvent();
+  assert.match(s.h.alerts.pop(), /Nothing has changed/);
+});
+
+test('Update stops without posting when a tag ID is missing and the user says NO', () => {
+  const s = setup();
+  setConfig(s.h, { 'Root Folder ID': s.d.root.getId() });
+  s.add({ 'Event Name': 'Quiz Night', 'Date': new Date(2027, 2, 12) });
+  s.h.ctx.createSelectedEvent();
+  setConfig(s.h, { 'Discord Webhook URL': 'https://discord.com/api/webhooks/1/abc' });
+  s.h.answer('NO');
+  s.h.ctx.updateSelectedEvent();
+  assert.match(s.h.alerts.pop(), /^Discord tag needed/);
+  assert.strictEqual(s.h.fetches.length, 0);
+  assert.strictEqual(s.get('Thread ID'), '');
+});
+
+test('Update fills in the Discord Thread link when the Server ID was set later', () => {
+  const s = setup();
+  setConfig(s.h, { 'Root Folder ID': s.d.root.getId(), 'Discord Webhook URL': 'https://discord.com/api/webhooks/1/abc',
+    'Tag: Semester 1': '100000000000000001', 'Tag: 2027': '100000000000000002' });
+  s.add({ 'Event Name': 'Quiz Night', 'Date': new Date(2027, 2, 12) });
+  s.h.ctx.createSelectedEvent();
+  assert.strictEqual(s.get('Discord Thread'), '');
+  setConfig(s.h, { 'Discord Server ID': '555555555555555555' });
+  s.h.answer('YES');
+  s.h.ctx.updateSelectedEvent();
+  assert.strictEqual(s.get('Discord Thread'), 'https://discord.com/channels/555555555555555555/222222222222222222');
+  assert.match(s.h.alerts.pop(), /✓ Discord Thread: link filled in/);
+});
