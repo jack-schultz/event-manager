@@ -1,0 +1,2603 @@
+/**
+ * Club Event Manager automation (Google Apps Script, bound to a Google Sheet)
+ *
+ * What it does when you run "Events > Create selected event":
+ *   1. Warns you if the date clashes with any calendar / known external event / other event in the sheet
+ *   2. Creates  <root>/<year>/Sem <n>/yyyy-mm-dd <Event Name>
+ *   3. Copies your templates in (Event Details doc, Slides, Feedback form, Catering Order sheet)
+ *      and replaces {{placeholders}} inside them
+ *   4. Builds the timeline from the "Timeline Template" tab (dates calculated from the event date),
+ *      writes it to the "Tasks" tab and into a "Timeline" tab of the Event Details doc
+ *   5. Adds the event to your club calendar
+ *   6. Creates a post in your Discord forum channel with links to everything
+ *
+ * "Events > Update selected event" re-applies whatever you changed on the event's row (date, times, venue, name, officers).
+ * A daily trigger posts "due soon / overdue" reminders into each event's Discord post.
+ *
+ * Run "Events > First-time setup" once to create the tabs, then fill in the Config tab.
+ */
+
+// ---------------------------------------------------------------- constants
+
+const TAB = {
+  EVENTS: 'Events',
+  TEMPLATE: 'Timeline Template',
+  TASKS: 'Tasks',
+  CONFIG: 'Config',
+  EXTERNAL: 'Known External Events',
+  HELP: 'How to use',
+  LOG: 'Log',
+};
+
+const EVENT_HEADERS = [
+  'Event Name', 'Date', 'Start Time', 'End Time', 'Venue', 'Event Officers Discord IDs',
+  'Semester (optional)', 'Status',
+  'Folder', 'Event Details', 'Slides', 'Catering Order', 'Feedback Form', 'Discord Thread',
+  'Event ID', 'Thread ID', 'Calendar Event ID',
+  'Applied Date', 'Applied Start', 'Applied End', 'Applied Venue', 'Applied Officers', 'Update Progress',
+];
+// Blank = not created yet. The script sets "Created"; the rest are chosen by hand. Done, Cancelled and Archived stop reminders.
+const STATUS_VALUES = ['Created', 'Done', 'Cancelled', 'Archived'];
+const HEADER_NOTES = {
+ "Events": {
+  "Event Name": "Used in the folder name, calendar entries, Discord post and as {{EVENT_NAME}} in your templates. To rename an event later, edit this and run Events > Update selected event.",
+  "Date": "Type a real date (e.g. 12/03/2027). You choose it - the script only warns about clashes. To change it after the event is created, edit it and run Events > Update selected event.",
+  "Start Time": "Time of day, e.g. 6:00 PM. Blank = all-day calendar entry. Used as {{START_TIME}}. Changed later? Run Update selected event.",
+  "End Time": "Time of day, e.g. 8:00 PM. Blank = 2 hours after the start on the calendar. Used as {{END_TIME}}. Changed later? Run Update selected event.",
+  "Venue": "Used as {{VENUE}} and as the calendar location. Changed later? Run Update selected event.",
+  "Event Officers Discord IDs": "Discord user IDs of the officers organising this event, separated by commas (can be blank; the first 10 are used). They are @mentioned in every Discord notification for the event. Keep this column as Plain text. After changing it, run Update selected event to announce who was added or removed. (Discord: turn on Developer Mode, right-click a person > Copy User ID.)",
+  "Semester (optional)": "Leave blank for the default (Jan-Jun = semester 1, Jul-Dec = semester 2). Type 1 or 2 to override. Decides the Sem folder and the Discord semester tag. Changed later? Run Update selected event to move the folder.",
+  "Status": "Leave blank until the event is created - the script then sets Created. Choose Done, Cancelled or Archived to stop its Discord reminders (nothing is deleted).",
+  "Folder": "Filled in by the script: link to the event's Drive folder.",
+  "Event Details": "Filled in by the script: link to the Event Details doc (its Timeline tab lists every task).",
+  "Slides": "Filled in by the script: link to the event's Slides.",
+  "Catering Order": "Filled in by the script: link to the Catering Order sheet. It is created for every event - if the event needs no catering, just don't use it.",
+  "Feedback Form": "Filled in by the script: link to the post-event feedback form.",
+  "Discord Thread": "Filled in by the script: link to the event's Discord forum post (created with the semester and year tags from Config).",
+  "Event ID": "Filled in by the script (the Drive folder's ID). Don't edit - everything else is matched to the event with it.",
+  "Thread ID": "Filled in by the script (the Discord post's ID). Don't edit.",
+  "Calendar Event ID": "Filled in by the script (the event's calendar entry). Don't edit.",
+  "Applied Date": "Hidden. Remembers the exact text written into the documents so Update can swap it reliably. Don't edit.",
+  "Applied Start": "Hidden. Remembers the exact text written into the documents so Update can swap it reliably. Don't edit.",
+  "Applied End": "Hidden. Remembers the exact text written into the documents so Update can swap it reliably. Don't edit.",
+  "Applied Venue": "Hidden. Remembers the exact text written into the documents so Update can swap it reliably. Don't edit.",
+  "Applied Officers": "Hidden. Remembers the officers last announced in Discord, so Update can say who was added or removed. Don't edit.",
+  "Update Progress": "Hidden. If an Update only half-finished, this remembers which steps already worked so running Update again doesn't repeat them. Cleared when an Update finishes cleanly. Don't edit."
+ },
+ "Tasks": {
+  "Event ID": "Which event the task belongs to. Don't edit.",
+  "Event Name": "Filled in by the script; updated if the event is renamed and you run Update.",
+  "Task": "Copied from the Timeline Template when the event was created. Safe to reword for this event.",
+  "Owner": "Who is responsible. Shown in reminders and the calendar entry.",
+  "Due Date": "Event date + Offset Days. Update recalculates it, so change the event date rather than this cell.",
+  "Offset Days": "Days from the event date (negative = before, positive = after). Used when you run Update.",
+  "Done": "Tick when the task is finished - reminders skip it. People can also tick it with the Mark done link in Discord.",
+  "Task ID": "Random ID used by the Mark done link. Don't edit.",
+  "Calendar Title": "Title of this task's calendar entry. {{EVENT_NAME}} is replaced by the event's name.",
+  "Colour": "Colour of this task's calendar entry (pick from the list in the Timeline Template).",
+  "Calendar Event ID": "The task's calendar entry. Don't edit.",
+  "Done By": "Name entered on the Mark done page.",
+  "Done At": "When the task was marked done with the Mark done link.",
+  "Done By Email": "Google account of the person who used the Mark done link (only available for accounts in your Google Workspace domain).",
+  "Discord Users": "Discord user IDs @mentioned next to this task in reminders, comma-separated, can be blank. Keep as Plain text.",
+  "Discord Roles": "Discord role IDs @mentioned next to this task in reminders, comma-separated, can be blank. Keep as Plain text."
+ },
+ "Timeline Template": {
+  "Task": "The task name. Every new event gets one task per row here. Renaming a task here doesn't rename it on events that already exist.",
+  "Offset Days": "Days relative to the event date. Negative = before (-7 = a week before), positive = after (1 = the day after).",
+  "Owner": "Who is responsible - free text, shown in reminders, the timeline and the calendar entry.",
+  "Calendar Title": "Title of the task's calendar entry, e.g. [POST] {{EVENT_NAME}}. {{EVENT_NAME}} (or <event name>) becomes the event's name.",
+  "Colour": "Colour of the task's calendar entry - pick from the list. Give each type of task its own colour.",
+  "Discord Users": "Discord user IDs to @mention in reminders for this task, separated by commas (can be blank). Keep as Plain text. (Developer Mode on, right-click a person > Copy User ID.)",
+  "Discord Roles": "Discord role IDs to @mention in reminders for this task, separated by commas (can be blank). Keep as Plain text. (Server Settings > Roles > right-click > Copy Role ID.)"
+ },
+ "Log": {
+  "Time": "When it happened (newest at the bottom; the oldest rows are removed automatically once there are about 3,000).",
+  "Who": "The Google account that ran it, or \"automatic\" for the daily job and web links.",
+  "Result": "ok, FAILED, skipped or retry. A retry means Discord or Google asked the script to slow down and it tried again by itself.",
+  "Detail": "Error message or extra information."
+ },
+ "Known External Events": {
+  "Date": "Date of an event run by another club or the university. Counts in the clash check.",
+  "Event": "What the event is.",
+  "Club": "Who runs it (optional)."
+ }
+};
+const APPLIED_HEADERS = ['Applied Date', 'Applied Start', 'Applied End', 'Applied Venue', 'Applied Officers', 'Update Progress'];
+const LOG_HEADERS = ['Time', 'Who', 'Action', 'Event', 'Step', 'Result', 'Detail'];
+const TASK_HEADERS = ['Event ID', 'Event Name', 'Task', 'Owner', 'Due Date', 'Offset Days', 'Done', 'Task ID', 'Calendar Title', 'Colour', 'Calendar Event ID', 'Done By', 'Done At', 'Done By Email', 'Discord Users', 'Discord Roles'];
+const TEMPLATE_HEADERS = ['Task', 'Offset Days', 'Owner', 'Calendar Title', 'Colour', 'Discord Users', 'Discord Roles'];
+const EXTERNAL_HEADERS = ['Date', 'Event', 'Club'];
+
+const CONFIG_KEYS = [
+  ['Root Folder ID', '', 'ID of your top-level "events" folder (the long string at the end of its Drive URL)'],
+  ['Event Details Template ID', '', 'Google Doc. May contain {{EVENT_NAME}} {{DATE}} {{START_TIME}} {{END_TIME}} {{VENUE}} and {{TIMELINE}}'],
+  ['Slides Template ID', '', 'Google Slides. Same placeholders (except {{TIMELINE}})'],
+  ['Feedback Form Template ID', '', 'Google Form. Placeholders work in title and description'],
+  ['Catering Order Template ID', '', 'Google Sheet. Copied into every event folder (ignore it if an event needs no catering)'],
+  ['Discord Webhook URL', '', 'Webhook of your forum channel (Channel settings > Integrations > Webhooks)'],
+  ['Discord Server ID', '', 'Right-click your server > Copy Server ID (needs Developer Mode). Used to build thread links'],
+  ['Club Calendar ID', '', 'Optional. Calendar your events get added to (Calendar settings > Integrate calendar > Calendar ID)'],
+  ['Task Calendar ID', '', 'Optional. Calendar that gets one all-day entry per task (recommended: a separate calendar, e.g. "Club Tasks"). Blank = use the Club Calendar'],
+  ['Clash Calendar IDs', '', 'Comma-separated IDs of calendars to check for clashes (your club + other clubs + uni). You must be subscribed to them'],
+  ['Web App URL', '', 'Optional. URL of the deployed web app (Deploy > New deployment > Web app). Adds a "Mark done" link to each Discord reminder'],
+  ['Tag: Semester 1', '', 'Discord forum tag ID for events in semester 1. Create the tag in the forum channel first, then paste its ID here. Tags are applied when an event\'s post is created and cannot be changed afterwards by the script.'],
+  ['Tag: Semester 2', '', 'Discord forum tag ID applied to posts for events in semester 2.'],
+  ['Tag: 2026', '', 'Discord forum tag ID for events in 2026. Add a row named "Tag: <year>" for each new year (the script adds a blank one for you when it needs it).'],
+  ['Tag: 2027', '', 'Discord forum tag ID for events in 2027.'],
+  ['Tag: 2028', '', 'Discord forum tag ID for events in 2028.'],
+  ['Tasks Thread ID', '', 'Filled in by the script: the ID of the "Tasks" forum post (Events > Create / refresh Tasks post in Discord). Its message lists the next 20 tasks and is edited every morning around 8am. Clear this cell to have a new post made.'],
+  ['Public Events Webhook URL', '', 'Optional. Webhook of the PUBLIC channel that should list upcoming events (a normal text channel; Channel settings > Integrations > Webhooks). Used by Events > Create / refresh public events list.'],
+  ['Public Events Message ID', '', 'Filled in by the script: the ID of the public events message, which is edited every morning around 8am. Clear this cell to have a new message posted.'],
+  ['Public Events Days Ahead', '14', 'How many days ahead the public list looks (14 = the next two weeks).'],
+  ['Public Events Max', '10', 'The most events the public list shows (up to 25).'],
+  ['Reminder Lead Days', '7', 'Daily reminders list tasks due within this many days (and anything overdue)'],
+];
+
+// ---------------------------------------------------------------- menu
+
+function onOpen() {
+  SpreadsheetApp.getUi()
+    .createMenu('Events')
+    .addItem('Create selected event', 'createSelectedEvent')
+    .addItem('Update selected event', 'updateSelectedEvent')
+    .addItem('Delete selected event', 'deleteSelectedEvent')
+    .addItem('Re-sync task calendar for selected event', 'resyncTaskCalendar')
+    .addSeparator()
+    .addItem('Send reminders now', 'sendDueReminders')
+    .addItem('Install daily reminders (8am)', 'installDailyReminders')
+    .addItem('Create / refresh Tasks post in Discord', 'createOrRefreshTasksPost')
+    .addItem('Create / refresh public events list', 'createOrRefreshPublicEvents')
+    .addSeparator()
+    .addItem('First-time setup', 'setupSheets')
+    .addToUi();
+}
+
+// ---------------------------------------------------------------- setup
+
+function setupSheets() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+
+  const events = getOrCreateTab_(ss, TAB.EVENTS, EVENT_HEADERS);
+  dropColumns_(events, ['Catering Needed', 'Applied Catering']);   // retired: catering is now always on
+  const map = headerMap_(events);
+  events.getRange(2, map['Status'], 500, 1).setDataValidation(
+    SpreadsheetApp.newDataValidation().requireValueInList(STATUS_VALUES, true).setAllowInvalid(false)
+      .setHelpText('Leave blank until the event is created. Created = set by the script. Done, Cancelled or Archived stop reminders.').build());
+  events.getRange(2, map['Date'], 500, 1).setNumberFormat('ddd d mmm yyyy');
+  events.getRange(2, map['Start Time'], 500, 2).setNumberFormat('h:mm am/pm');
+  ensureEventColumns_(events);
+  placeOfficersColumn_(events);
+  {
+    const oc = headerMap_(events)['Event Officers Discord IDs'];
+    events.getRange(2, oc, Math.max(events.getMaxRows() - 1, 1), 1).setNumberFormat('@'); // IDs are 18 digits; Sheets would round numbers
+  }
+  APPLIED_HEADERS.forEach(h => {
+    const c = headerMap_(events)[h];
+    events.getRange(2, c, Math.max(events.getMaxRows() - 1, 1), 1).setNumberFormat('@');
+    events.hideColumns(c);
+  });
+  events.setFrozenRows(1);
+
+  const template = getOrCreateTab_(ss, TAB.TEMPLATE, TEMPLATE_HEADERS);
+  if (template.getLastRow() < 2) {
+    // Task, Offset Days, Owner, Calendar Title, Colour
+    template.getRange(2, 1, 7, 5).setValues([
+      ['Confirm date and venue', -56, 'Event Manager', '[CONFIRM] {{EVENT_NAME}}', 'GRAY'],
+      ['Advertising design done', -10, 'Design Team', '[DESIGN] {{EVENT_NAME}}', 'BLUE'],
+      ['Catering order submitted', -7, 'Event Officer', '[CATERING] {{EVENT_NAME}}', 'ORANGE'],
+      ['Social media post live', -7, 'Social Team', '[POST] {{EVENT_NAME}}', 'GREEN'],
+      ['Run sheet finalised', -2, 'Event Officer', '[RUN SHEET] {{EVENT_NAME}}', 'MAUVE'],
+      ['Slides complete', -4, 'Event Officer', '[SLIDES] {{EVENT_NAME}}', 'PALE_BLUE'],
+      ['Send feedback form', 1, 'Event Officer', '[FEEDBACK] {{EVENT_NAME}}', 'YELLOW'],
+    ]);
+  }
+  dropColumns_(template, ['Only If Catering']);                  // retired
+  const tmap0 = ensureColumns_(template, TEMPLATE_HEADERS);
+  fillTemplateCalendarDefaults_(template);
+  // Discord IDs are 18-digit numbers; Sheets would round them, so these columns must be plain text
+  ['Discord Users', 'Discord Roles'].forEach(h => template.getRange(2, tmap0[h], 500, 1).setNumberFormat('@'));
+  template.getRange(2, tmap0['Colour'], 200, 1).setDataValidation(
+    SpreadsheetApp.newDataValidation().requireValueInList(COLOUR_NAMES, true).setAllowInvalid(false).build());
+  template.setFrozenRows(1);
+
+  const tasks = getOrCreateTab_(ss, TAB.TASKS, TASK_HEADERS);
+  ensureColumns_(tasks, TASK_HEADERS);
+  ensureTaskIds_(tasks);
+  const tasksMap = headerMap_(tasks);
+  ['Discord Users', 'Discord Roles'].forEach(h => tasks.getRange(2, tasksMap[h], 1000, 1).setNumberFormat('@'));
+  tasks.getRange(2, tasksMap['Done'], 1000, 1).insertCheckboxes();
+  tasks.getRange(2, tasksMap['Due Date'], 1000, 1).setNumberFormat('ddd d mmm yyyy');
+  tasks.setFrozenRows(1);
+
+  getOrCreateTab_(ss, TAB.EXTERNAL, EXTERNAL_HEADERS).setFrozenRows(1);
+  {
+    const log = getOrCreateTab_(ss, TAB.LOG, LOG_HEADERS);
+    log.setFrozenRows(1);
+    log.setColumnWidth(1, 150); log.setColumnWidth(2, 200); log.setColumnWidth(7, 500);
+  }
+
+  let config = ss.getSheetByName(TAB.CONFIG);
+  if (!config) {
+    config = ss.insertSheet(TAB.CONFIG);
+    config.getRange(1, 1, 1, 3).setValues([['Setting', 'Value', 'Notes']]).setFontWeight('bold');
+    config.getRange(2, 1, CONFIG_KEYS.length, 3).setValues(CONFIG_KEYS);
+    config.setColumnWidth(1, 220);
+    config.setColumnWidth(2, 380);
+    config.setColumnWidth(3, 600);
+    config.setFrozenRows(1);
+  } else {
+    // add any settings introduced by newer versions of the script, and refresh the wording of the notes column (values are never touched)
+    const have = config.getRange(1, 1, Math.max(config.getLastRow(), 1), 1).getValues().map(r => String(r[0]).trim());
+    CONFIG_KEYS.forEach(k => {
+      const at = have.indexOf(k[0]);
+      if (at < 0) config.appendRow(k); else config.getRange(at + 1, 3).setValue(k[2]);
+    });
+  }
+  config.getRange(2, 2, Math.max(config.getMaxRows() - 1, 1), 1).setNumberFormat('@'); // tag IDs are 18-digit numbers; Sheets would round them
+
+  createHelpTab_(ss);
+  applyHeaderNotes_(ss);
+
+  const del = ss.getSheetByName('Sheet1');
+  if (del && ss.getSheets().length > 1 && del.getLastRow() === 0) ss.deleteSheet(del);
+
+  notify_(
+    'Tabs created.\n\nNext: fill in the Config tab, then add an event row on the Events tab, ' +
+    'click anywhere in that row and use Events > Create selected event.\n\n' +
+    'Also check File > Settings: set the time zone of this spreadsheet to Adelaide.'
+  );
+}
+
+const HELP_VERSION = '2026-12-04c';
+const HELP_LINES = [
+ [
+  "Club Event Manager - how to use this sheet",
+  "h1"
+ ],
+ [
+  "Add an event on the Events tab, click its row, and use the Events menu at the top. The script creates the Drive folder, documents, timeline, calendar entries and Discord post, then keeps reminding the right people until everything is done. Hover over any column heading for a note about it.",
+  "p"
+ ],
+ [
+  "",
+  "gap"
+ ],
+ [
+  "One-time setup",
+  "h2"
+ ],
+ [
+  "1. Events > First-time setup. Creates the tabs, dropdowns, notes and formatting. It is safe to run again - it only adds what is missing, and rebuilds this page when the instructions change.",
+  "p"
+ ],
+ [
+  "2. Config tab: fill in the root Drive folder ID, the four template IDs, the Discord webhook URL and server ID, the calendar IDs, and the Discord forum tag IDs (Tag: Semester 1, Tag: Semester 2 and one per year). Each row has a note saying where to find the value.",
+  "p"
+ ],
+ [
+  "3. Events > Install daily reminders (8am). Turns on the daily Discord reminders.",
+  "p"
+ ],
+ [
+  "4. Optional, for \"Mark done\" links: in the Apps Script editor choose Deploy > New deployment > Web app (Execute as: Me, Who has access: Anyone). Paste the web app URL (it ends in /exec) into Config > Web App URL.",
+  "p"
+ ],
+ [
+  "5. After you change the script code, redeploy the web app: Deploy > Manage deployments > edit (pencil) > New version. Otherwise the Mark done links keep running the old code.",
+  "p"
+ ],
+ [
+  "",
+  "gap"
+ ],
+ [
+  "Creating an event",
+  "h2"
+ ],
+ [
+  "1. On the Events tab add a row: Event Name, Date, Start Time, End Time, Venue and Event Officers Discord IDs. A Catering Order sheet is always created - if the event needs no catering, just don't use it. Leave Status blank. Semester is optional.",
+  "p"
+ ],
+ [
+  "2. You choose the date. The script never picks one - it only warns about clashes.",
+  "p"
+ ],
+ [
+  "3. Click anywhere in the row, then Events > Create selected event.",
+  "p"
+ ],
+ [
+  "4. If the date clashes with a calendar you listed in Config, a known external event or another event in this sheet, a popup lists the clashes and asks whether to carry on.",
+  "p"
+ ],
+ [
+  "5. When it finishes Status says Created and the link columns are filled in.",
+  "p"
+ ],
+ [
+  "",
+  "gap"
+ ],
+ [
+  "What gets created",
+  "h2"
+ ],
+ [
+  "- Drive folder: events / year / Sem n / yyyy-mm-dd Event Name. Jan-Jun is semester 1 and Jul-Dec is semester 2, unless you set the Semester column. If a year already has an old-style \"semester n\" folder it is reused as it is (not renamed).",
+  "p"
+ ],
+ [
+  "- Event Details (Google Doc), Slides and Post Event Feedback Form copied from your templates, plus the Catering Order sheet (always created; ignore it if there is no catering). Placeholders inside them are filled in (see Placeholders below). Templates are never changed.",
+  "p"
+ ],
+ [
+  "- A Timeline tab inside the Event Details doc listing every task and its due date.",
+  "p"
+ ],
+ [
+  "- One row per timeline task on the Tasks tab, with a Done checkbox.",
+  "p"
+ ],
+ [
+  "- A calendar entry for the event (Club Calendar ID) and one all-day calendar entry per task (Task Calendar ID, or the club calendar if that is blank). Task entries are titled and coloured from the Timeline Template, e.g. [POST] Welcome Night.",
+  "p"
+ ],
+ [
+  "- A post in your Discord forum channel with the semester and year tags, links, the date and venue, the officers and the timeline.",
+  "p"
+ ],
+ [
+  "",
+  "gap"
+ ],
+ [
+  "Discord notifications",
+  "h2"
+ ],
+ [
+  "- Event officers (the Event Officers Discord IDs column; the first 10 are used) are @mentioned in every notification for their event: the first post, reminders, \"marked done\", updates and deletion.",
+  "p"
+ ],
+ [
+  "- Each morning (around 8am) the event's post gets a list of tasks due within the lead time (Config > Reminder Lead Days) and anything overdue. Tasks can also @mention specific users and roles - set Discord Users / Discord Roles on the Timeline Template (or per event on the Tasks tab).",
+  "p"
+ ],
+ [
+  "- Log tab: every create, update, delete, mark-done and daily reminder run is recorded (time, who, step, ok / FAILED). If Discord or Google tells the script to slow down it waits and retries by itself - those show as retry. If an Update stops half-way, run it again: steps that already worked are skipped. Very long runs stop cleanly before Google's 6-minute limit and say so.",
+  "p"
+ ],
+ [
+  "- Public events list: put a webhook for your public channel in Config > Public Events Webhook URL, then use Events > Create / refresh public events list. It posts one message listing the events in the next two weeks (at most 10): name, date, time and venue only - no links, officers or tasks. The 8am job edits that message each day. Only events whose Status is Created appear; set Status to Cancelled or Archived to take one off the list. The days ahead and the maximum are in Config.",
+  "p"
+ ],
+ [
+  "- Tasks post: Events > Create / refresh Tasks post in Discord makes a forum post called \"Tasks\" (once). Its message lists the next 20 outstanding tasks across all events, soonest first, with the event, owner, who to ping, and a Mark done link. The daily 8am job edits that message (no new notifications, nobody is pinged by it). The post's ID is kept in Config > Tasks Thread ID. If your forum requires a tag on every post, create the post by hand once instead: tag it, copy its ID and paste it into that Config cell.",
+  "p"
+ ],
+ [
+  "- Each task in a reminder has a Mark done link. It opens a small page: type your name (it is remembered; filled in automatically for accounts in the club's Google domain) and press Mark done. The task is ticked here and a message appears in the thread saying who did it.",
+  "p"
+ ],
+ [
+  "- Forum tags: new posts are tagged with the event's semester and year, using the tag IDs in the Config rows named \"Tag: Semester 1\", \"Tag: Semester 2\", \"Tag: 2027\" and so on. If a year (or semester) has no tag ID yet, Create stops and asks you to make the tag in Discord and paste its ID into the Config row it has just added. Tags are set when the post is created; Discord does not let the script change them afterwards, so Update leaves them alone.",
+  "p"
+ ],
+ [
+  "- Reminders stop for an event when its Status is Done, Cancelled or Archived, and for individual tasks once they are ticked.",
+  "p"
+ ],
+ [
+  "",
+  "gap"
+ ],
+ [
+  "Day to day",
+  "h2"
+ ],
+ [
+  "- Tick Done on the Tasks tab when a task is finished, or use the Mark done link. Done By and Done At record who and when.",
+  "p"
+ ],
+ [
+  "- To change standard tasks, edit the Timeline Template tab. Offset Days is relative to the event date (negative = before, positive = after). Changes only affect events created afterwards; edit the Tasks tab for events that already exist.",
+  "p"
+ ],
+ [
+  "- Calendar Title and Colour control each task's calendar entry. Use {{EVENT_NAME}} where the event name should go. Give each type of task its own colour.",
+  "p"
+ ],
+ [
+  "- Known External Events: add other clubs' or the university's events (Date, Event, Club) so they count in the clash check.",
+  "p"
+ ],
+ [
+  "- Status is a dropdown. Leave it blank until the event is created (the script then sets Created). Choose Done, Cancelled or Archived to stop an event's reminders without deleting anything.",
+  "p"
+ ],
+ [
+  "",
+  "gap"
+ ],
+ [
+  "Updating an event (Update selected event)",
+  "h2"
+ ],
+ [
+  "Changed your mind, or something about the event changed? Edit the event's row on the Events tab, click it, and choose Events > Update selected event. The script compares the row with what it set up last time and applies every difference:",
+  "p"
+ ],
+ [
+  "- Date, start time, end time, venue: the text is swapped inside the Event Details doc (every tab), Slides, Catering Order and Feedback Form; the folder is renamed and moved; task due dates, the Timeline tab and all calendar entries move.",
+  "p"
+ ],
+ [
+  "- Event name: the folder, tasks, calendar entries and the Discord post's first message use the new name. (Text inside the documents is not changed.)",
+  "p"
+ ],
+ [
+  "- Event Officers Discord IDs: the Discord post is refreshed and the update note says who was added or removed; the current officers are @mentioned.",
+  "p"
+ ],
+ [
+  "- Semester: the folder moves to the right Sem folder.",
+  "p"
+ ],
+ [
+  "Before anything changes, a popup lists exactly what will happen (including how many times each piece of text will be replaced) so you can cancel. Afterwards a report lists each step with a tick or a warning. An update never deletes a Drive file - only Delete selected event does that (it moves the folder to the Drive bin). The clash check only runs when the date changes.",
+  "p"
+ ],
+ [
+  "If a step fails, fix the cause and run Update again - parts that already worked are not repeated.",
+  "p"
+ ],
+ [
+  "Good to know: events created before this feature existed have no record of their old times, venue or officers, so only the date and name are compared the first time. If someone rewrote a date, time or venue in a document by hand, the script cannot find the old text and says so. The Discord post's title and tags keep their original values (Discord does not let the script change them).",
+  "p"
+ ],
+ [
+  "",
+  "gap"
+ ],
+ [
+  "Deleting an event",
+  "h2"
+ ],
+ [
+  "Events > Delete selected event moves the folder to the Drive bin (recoverable for 30 days), removes the task rows and the calendar entries, posts a note in Discord and deletes the row. The Discord post itself has to be deleted by hand.",
+  "p"
+ ],
+ [
+  "",
+  "gap"
+ ],
+ [
+  "Menu reference",
+  "h2"
+ ],
+ [
+  "- Create selected event: build everything for the clicked row.",
+  "p"
+ ],
+ [
+  "- Update selected event: apply everything you changed on the event's row (date, times, venue, name, officers).",
+  "p"
+ ],
+ [
+  "- Delete selected event: remove the event (see above).",
+  "p"
+ ],
+ [
+  "- Re-sync task calendar for selected event: rewrite that event's task calendar entries (titles, colours, dates) without a full update.",
+  "p"
+ ],
+ [
+  "- Send reminders now: post today's reminders immediately.",
+  "p"
+ ],
+ [
+  "- Install daily reminders (8am): turn on the daily reminders (this also refreshes the Tasks post).",
+  "p"
+ ],
+ [
+  "- Create / refresh public events list: post the public upcoming-events message if it doesn't exist, or update it now.",
+  "p"
+ ],
+ [
+  "- Create / refresh Tasks post in Discord: make the \"Tasks\" forum post if it doesn't exist, or update its message now.",
+  "p"
+ ],
+ [
+  "- First-time setup: create or repair tabs, dropdowns, notes and this page.",
+  "p"
+ ],
+ [
+  "",
+  "gap"
+ ],
+ [
+  "The tabs",
+  "h2"
+ ],
+ [
+  "- Events: one row per event. You fill in Event Name, Date, Start Time, End Time, Venue, Event Officers Discord IDs and optionally Semester. Status is a dropdown. The rest is filled in by the script - leave the ID columns alone. The hidden \"Applied …\" columns are the script's memory of what it last set up; don't edit them.",
+  "p"
+ ],
+ [
+  "- Tasks: the timeline of every event, one row per task. Due dates are calculated; Done is yours to tick.",
+  "p"
+ ],
+ [
+  "- Timeline Template: the standard tasks every new event gets (offset, owner, calendar title and colour, Discord users and roles). Changes only affect events created afterwards.",
+  "p"
+ ],
+ [
+  "- Known External Events: events by other clubs or the university.",
+  "p"
+ ],
+ [
+  "- Config: folder, template, Discord, calendar and forum-tag settings (each row has a note). Add a \"Tag: <year>\" row for each new year.",
+  "p"
+ ],
+ [
+  "",
+  "gap"
+ ],
+ [
+  "Template placeholders",
+  "h2"
+ ],
+ [
+  "Type these into your Doc, Slides, Catering Order sheet or Feedback Form template and they are filled in automatically:",
+  "p"
+ ],
+ [
+  "{{EVENT_NAME}}   {{DATE}}   {{START_TIME}}   {{END_TIME}}   {{VENUE}}",
+  "p"
+ ],
+ [
+  "In the Feedback Form they work in the title and description only. {{TIMELINE}} in the Event Details template is replaced with a pointer to the Timeline tab (you can leave it out).",
+  "p"
+ ],
+ [
+  "",
+  "gap"
+ ],
+ [
+  "Good to know",
+  "h2"
+ ],
+ [
+  "- Run things from the Events menu in this sheet, not from the Apps Script editor's Run button (the popups need the menu).",
+  "p"
+ ],
+ [
+  "- If a run fails partway, fix the problem and run it again on the same row. Files, tasks, calendar entries and Discord posts that already exist are not duplicated.",
+  "p"
+ ],
+ [
+  "- Discord IDs are long numbers, so their columns must stay formatted as Plain text. If one shows as 1.23E+17, retype it after setting Format > Number > Plain text.",
+  "p"
+ ],
+ [
+  "- The Web App URL in Config must end in /exec. A link that works only for people signed in to your Google domain means the deployment's access is not set to Anyone.",
+  "p"
+ ],
+ [
+  "- The first time you use a feature, Google asks you to authorise the script.",
+  "p"
+ ],
+ [
+  "- Events > First-time setup rebuilds this page when the instructions change, so make your own notes somewhere else.",
+  "p"
+ ]
+];
+
+/** Creates the "How to use" tab, and rebuilds it whenever the instructions in this script change. */
+function createHelpTab_(ss) {
+  const props = PropertiesService.getScriptProperties();
+  let sh = ss.getSheetByName(TAB.HELP);
+  if (sh && props.getProperty('HELP_VERSION') === HELP_VERSION) return;
+  if (sh) sh.clear(); else sh = ss.insertSheet(TAB.HELP);
+
+  sh.getRange(1, 1, HELP_LINES.length, 1).setValues(HELP_LINES.map(l => [l[0]]));
+  sh.setColumnWidth(1, 900);
+  sh.getRange(1, 1, HELP_LINES.length, 1).setWrap(true).setVerticalAlignment('top').setFontSize(11);
+  HELP_LINES.forEach((l, i) => {
+    const cell = sh.getRange(i + 1, 1);
+    if (l[1] === 'h1') cell.setFontSize(18).setFontWeight('bold');
+    else if (l[1] === 'h2') cell.setFontSize(13).setFontWeight('bold').setBackground('#e8f0fe');
+  });
+  sh.setHiddenGridlines(true);
+
+  // make it the first tab
+  ss.setActiveSheet(sh);
+  ss.moveActiveSheet(1);
+  props.setProperty('HELP_VERSION', HELP_VERSION);
+}
+
+/** Puts a hover note on every column heading (see HEADER_NOTES). */
+function applyHeaderNotes_(ss) {
+  Object.keys(HEADER_NOTES).forEach(tabName => {
+    const sh = ss.getSheetByName(tabName);
+    if (!sh || sh.getLastColumn() < 1) return;
+    const map = headerMap_(sh);
+    Object.keys(HEADER_NOTES[tabName]).forEach(h => {
+      if (map[h]) sh.getRange(1, map[h]).setNote(HEADER_NOTES[tabName][h]);
+    });
+  });
+}
+
+function getOrCreateTab_(ss, name, headers) {
+  let sh = ss.getSheetByName(name);
+  if (!sh) {
+    sh = ss.getSheets().length === 1 && ss.getSheets()[0].getLastRow() === 0 && ss.getSheets()[0].getName() === 'Sheet1'
+      ? ss.getSheets()[0].setName(name)
+      : ss.insertSheet(name);
+    sh.getRange(1, 1, 1, headers.length).setValues([headers]).setFontWeight('bold');
+  }
+  return sh;
+}
+
+// ---------------------------------------------------------------- create event
+
+function createSelectedEvent() {
+  const ui = SpreadsheetApp.getUi();
+  startClock_();
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) { ui.alert('Another run is in progress. Try again in a moment.'); return; }
+
+  try {
+    const ctx = selectedEvent_();
+    if (!ctx) return;
+    const { sheet, row, map, ev, cfg } = ctx;
+
+    if (!ev['Event Name'] || !(ev['Date'] instanceof Date)) {
+      ui.alert('This row needs an Event Name and a Date (as a real date) first.');
+      return;
+    }
+    if (STATUS_VALUES.indexOf(ev['Status']) >= 0) {
+      ui.alert('This event has already been created (Status: ' + ev['Status'] + '). Use "Update selected event" if you changed something.');
+      return;
+    }
+    requireConfig_(cfg, ['Root Folder ID', 'Event Details Template ID', 'Slides Template ID', 'Feedback Form Template ID', 'Catering Order Template ID']);
+
+    const clashes = findClashes_(cfg, ev, row, null);
+    if (clashes.length) {
+      const r = ui.alert(
+        'Possible clash on ' + fmt_(ev['Date'], 'EEE d MMM yyyy'),
+        clashes.join('\n') + '\n\nCreate the event anyway?',
+        ui.ButtonSet.YES_NO
+      );
+      if (r !== ui.Button.YES) return;
+    }
+
+    // ---- Discord forum tags (semester + year). Tags can only be set when the post is created.
+    let appliedTags = [];
+    if (cfg['Discord Webhook URL'] && !ev['Thread ID']) {
+      const missing = [];
+      tagLabelsFor_(ev).forEach(label => {
+        const id = idsFrom_(cfg['Tag: ' + label])[0];
+        if (id) appliedTags.push(id); else missing.push(label);
+      });
+      if (missing.length) {
+        addConfigTagRows_(missing);
+        const r = ui.alert('Discord tag needed',
+          'No tag ID is set for: ' + missing.join(', ') + '.\n\n' +
+          '1. In your Discord forum channel, create a tag named exactly that.\n' +
+          '2. Paste its ID into the matching "Tag: …" row on the Config tab (a blank row has been added for you).\n\n' +
+          'Choose YES to create the event now WITHOUT ' + (missing.length > 1 ? 'those tags' : 'that tag') +
+          ' (Discord does not let this script add tags to a post later), or NO to stop so you can add the tag first.',
+          ui.ButtonSet.YES_NO);
+        if (r !== ui.Button.YES) return;
+      }
+    }
+
+    const name = cleanName_(ev['Event Name']);
+    const dateStr = fmt_(ev['Date'], 'yyyy-MM-dd');
+    const vars = placeholderValues_(ev);
+
+    // folder
+    const parent = ensureParentFolder_(cfg, ev['Date'], ev['Semester (optional)']);
+    const folder = getOrCreateFolder_(parent, dateStr + ' ' + name);
+    set_(sheet, row, map, 'Folder', folder.getUrl());
+    set_(sheet, row, map, 'Event ID', folder.getId());
+
+    // files
+    const detailsFile = copyIfMissing_(folder, 'Event Details', cfg['Event Details Template ID']);
+    const slidesFile = copyIfMissing_(folder, 'Slides', cfg['Slides Template ID']);
+    const formFile = copyIfMissing_(folder, 'Post Event Feedback Form', cfg['Feedback Form Template ID']);
+    const cateringFile = copyIfMissing_(folder, 'Catering Order', cfg['Catering Order Template ID']);
+
+    replaceInDoc_(detailsFile.getId(), vars);
+    replaceInSlides_(slidesFile.getId(), vars);
+    replaceInForm_(formFile.getId(), vars);
+    replaceInSheet_(cateringFile.getId(), vars);
+
+    set_(sheet, row, map, 'Event Details', detailsFile.getUrl());
+    set_(sheet, row, map, 'Slides', slidesFile.getUrl());
+    set_(sheet, row, map, 'Feedback Form', formFile.getUrl());
+    // remember the exact text written into the documents so a later update can swap it reliably
+    setText_(sheet, row, map, 'Applied Date', vars['{{DATE}}']);
+    setText_(sheet, row, map, 'Applied Start', vars['{{START_TIME}}']);
+    setText_(sheet, row, map, 'Applied End', vars['{{END_TIME}}']);
+    setText_(sheet, row, map, 'Applied Venue', vars['{{VENUE}}']);
+    setText_(sheet, row, map, 'Applied Officers', officerIds_(ev).join(',') || '-');
+    set_(sheet, row, map, 'Catering Order', cateringFile.getUrl());
+
+    // timeline
+    guard_('building the timeline');
+    const timeline = buildTimeline_(ev['Date']);
+    writeTasks_(folder.getId(), name, timeline);
+    let calNote = '';
+    try {
+      const r = syncTaskCalendar_(cfg, folder.getId(), name, folder.getUrl());
+      if (r && r.problems.length) calNote = '\n\nTask calendar entries: ' + r.problems.join('; ');
+    } catch (e) { calNote = '\n\nTask calendar entries failed: ' + e.message; }
+    writeTimelineTab_(detailsFile.getId(), timeline);
+
+    // calendar
+    guard_('adding the calendar entry');
+    if (cfg['Club Calendar ID'] && !ev['Calendar Event ID']) {
+      try {
+        const calEventId = createCalendarEvent_(cfg, ev, name);
+        set_(sheet, row, map, 'Calendar Event ID', calEventId);
+      } catch (e) {
+        Logger.log('Calendar: ' + e);
+      }
+    }
+
+    // discord
+    guard_('posting to Discord');
+    let discordNote = '';
+    if (cfg['Discord Webhook URL'] && !ev['Thread ID']) {
+      try {
+        const links = {
+          folder: folder.getUrl(), details: detailsFile.getUrl(), slides: slidesFile.getUrl(),
+          form: formFile.getUrl(), catering: cateringFile.getUrl(),
+        };
+        const threadId = createDiscordPost_(cfg, ev, name, links, timeline, appliedTags);
+        set_(sheet, row, map, 'Thread ID', threadId);
+        if (cfg['Discord Server ID']) {
+          set_(sheet, row, map, 'Discord Thread', 'https://discord.com/channels/' + cfg['Discord Server ID'] + '/' + threadId);
+        }
+      } catch (e) {
+        discordNote = '\n\nThe Discord post failed: ' + e.message;
+      }
+    }
+
+    set_(sheet, row, map, 'Status', 'Created');
+    log_('create', name, '', discordNote || calNote ? 'ok with problems' : 'ok', (discordNote + calNote).trim());
+    ui.alert('Event created: ' + dateStr + ' ' + name + discordNote + calNote);
+  } catch (e) {
+    log_('create', '', '', 'FAILED', e.message);
+    ui.alert('Something went wrong part-way:\n\n' + e.message +
+      '\n\nNothing is duplicated if you fix the problem and run it again on the same row.');
+  } finally {
+    lock.releaseLock();
+    flushLog_();
+  }
+}
+
+// ---------------------------------------------------------------- update event
+
+function updateSelectedEvent() {
+  const ui = SpreadsheetApp.getUi();
+  startClock_();
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) { ui.alert('Another run is in progress. Try again in a moment.'); return; }
+
+  try {
+    const ctx = selectedEvent_();
+    if (!ctx) return;
+    const { sheet, row, map, ev, cfg } = ctx;
+
+    if (!ev['Event ID']) { ui.alert('This event has not been created yet. Use "Create selected event".'); return; }
+    if (!(ev['Date'] instanceof Date)) { ui.alert('The Date cell is not a real date.'); return; }
+
+    const name = cleanName_(ev['Event Name']);
+    const folder = DriveApp.getFolderById(ev['Event ID']);
+    const oldFolderName = folder.getName();
+    const oldName = oldFolderName.slice(11);                        // after "yyyy-mm-dd "
+    const oldFolderDate = parseIso_(oldFolderName.slice(0, 10));
+    const newDateStr = fmt_(ev['Date'], 'yyyy-MM-dd');
+    const folderNameNow = newDateStr + ' ' + name;
+
+    // ---- work out what has changed since the event was created / last updated
+    const nameChanged = oldName !== name;
+    const dateChanged = !!oldFolderDate && fmt_(oldFolderDate, 'yyyy-MM-dd') !== newDateStr;
+    const needCateringFile = !ev['Catering Order'];                  // events made before catering became automatic
+    const fp = updateFingerprint_(ev, name);
+    let prog = { fp: fp, done: [] };
+    try {
+      const raw = String(ev['Update Progress'] || '');
+      if (raw && raw !== '-') { const old = JSON.parse(raw); if (old && old.fp === fp && Array.isArray(old.done)) prog = old; }
+    } catch (e) { /* unreadable: start fresh */ }
+    const resuming = prog.done.length > 0;
+    const officersNow = officerIds_(ev);
+    const officersKnown = String(ev['Applied Officers'] || '') !== '';       // older events have no record
+    const officersBefore = officersKnown ? idsFrom_(ev['Applied Officers']) : [];
+    const officersAdded = officersKnown ? officersNow.filter(x => officersBefore.indexOf(x) < 0) : [];
+    const officersRemoved = officersKnown ? officersBefore.filter(x => officersNow.indexOf(x) < 0) : [];
+
+    const targets = docTargets_(ev);
+    const plan = buildChangePlan_(ev, oldFolderDate);
+
+    const nothing = !plan.changes.length && !plan.warnings.length && !nameChanged && !needCateringFile && !resuming &&
+      !officersAdded.length && !officersRemoved.length && oldFolderName === folderNameNow;
+    if (nothing) { ui.alert('Nothing has changed since this event was created or last updated.'); return; }
+
+    // ---- clash check (only when the date moved)
+    if (dateChanged) {
+      const clashes = findClashes_(cfg, ev, row, ev['Calendar Event ID']);
+      if (clashes.length) {
+        const r = ui.alert('Possible clash on ' + fmt_(ev['Date'], 'EEE d MMM yyyy'),
+          clashes.join('\n') + '\n\nUpdate anyway?', ui.ButtonSet.YES_NO);
+        if (r !== ui.Button.YES) return;
+      }
+    }
+
+    // ---- tags can't follow a change of year/semester
+    if (oldFolderDate && cfg['Discord Webhook URL'] && ev['Thread ID'] &&
+        (fmt_(oldFolderDate, 'yyyy') !== fmt_(ev['Date'], 'yyyy') || semesterFor_(oldFolderDate, '') !== semesterFor_(ev['Date'], ev['Semester (optional)']))) {
+      plan.warnings.push('The Discord post keeps its original year/semester tags - this script cannot change tags on an existing post, so update them by hand in Discord.');
+    }
+
+    // ---- dry run: show everything that will happen before touching anything
+    const msg = [];
+    if (plan.changes.length) msg.push('Text to be replaced in your documents:', '', ...previewChanges_(plan.changes, targets), '');
+    if (nameChanged) msg.push('• Name: "' + oldName + '" → "' + name + '" (folder, tasks, calendar and Discord are updated; text inside documents is not)', '');
+    if (needCateringFile) msg.push('• This event has no Catering Order yet: one is added (an existing "Catering Order" file in the folder is reused).', '');
+    if (officersAdded.length || officersRemoved.length) {
+      msg.push('• Officers: ' + (officersAdded.length ? officersAdded.length + ' added' : '') + (officersAdded.length && officersRemoved.length ? ', ' : '') + (officersRemoved.length ? officersRemoved.length + ' removed' : ''), '');
+    }
+    if (plan.warnings.length) msg.push('Notes:', ...plan.warnings.map(w => '• ' + w), '');
+    msg.push('No files are deleted by an update. Continue?');
+    if (ui.alert('Update "' + ev['Event Name'] + '"?', msg.join('\n'), ui.ButtonSet.YES_NO) !== ui.Button.YES) return;
+
+    const report = [];
+    let failed = false;
+    // runs one step; a step that finished cleanly is remembered so a re-run after a failure skips it (o.always = cheap, must run every time)
+    const step = (label, fn, o) => {
+      const always = !!(o && o.always);
+      if (!always && prog.done.indexOf(label) >= 0) { report.push('↷ ' + label + ': already done on the previous run'); return; }
+      if (tooLate_()) {
+        failed = true;
+        report.push('⏭ ' + label + ': skipped - ran out of time. Run Update selected event again to finish.');
+        log_('update', name, label, 'skipped', 'out of time');
+        return;
+      }
+      const before = failed;
+      failed = false;
+      let detail = '';
+      try { const out = fn(); if (out) { report.push(out); detail = out; } }
+      catch (e) { failed = true; detail = e.message; report.push('⚠ ' + label + ': FAILED - ' + e.message); }
+      const ok = !failed;
+      failed = before || failed;
+      if (ok && !always && prog.done.indexOf(label) < 0) prog.done.push(label);
+      log_('update', name, label, ok ? 'ok' : 'FAILED', detail);
+    };
+
+    // ---- folder (rename / move to the right year and semester)
+    step('Folder', () => {
+      const parent = ensureParentFolder_(cfg, ev['Date'], ev['Semester (optional)']);
+      folder.setName(folderNameNow);
+      folder.moveTo(parent);
+      return '✓ Folder: ' + folderNameNow;
+    });
+
+    // ---- catering file for events made before it was automatic (created or reused, never deleted)
+    let cateringAdded = false;
+    step('Catering Order', () => {
+      if (!needCateringFile) return '';
+      requireConfig_(cfg, ['Catering Order Template ID']);
+      const existed = folder.getFilesByName('Catering Order').hasNext();
+      const file = copyIfMissing_(folder, 'Catering Order', cfg['Catering Order Template ID']);
+      if (!existed) replaceInSheet_(file.getId(), placeholderValues_(ev));
+      set_(sheet, row, map, 'Catering Order', file.getUrl());
+      ev['Catering Order'] = file.getUrl();
+      cateringAdded = true;
+      return existed ? '⚠ Catering Order: an existing file was reused as it was - check its date, time and venue' : '✓ Catering Order: created';
+    });
+
+    // ---- remaining tasks: recalculate due dates from the offsets
+    let timeline = [];
+    step('Tasks', () => {
+      const tasksSheet = ss_().getSheetByName(TAB.TASKS);
+      ensureTaskIds_(tasksSheet);
+      const tmap = headerMap_(tasksSheet);
+      const last = lastDataRow_(tasksSheet, tmap['Event ID']);
+      let n = 0;
+      if (last >= 2) {
+        const data = tasksSheet.getRange(2, 1, last - 1, tasksSheet.getLastColumn()).getValues();
+        data.forEach((r, i) => {
+          if (r[tmap['Event ID'] - 1] !== ev['Event ID']) return;
+          const offset = Number(r[tmap['Offset Days'] - 1]);
+          const due = addDays_(ev['Date'], offset);
+          tasksSheet.getRange(i + 2, tmap['Due Date']).setValue(due);
+          tasksSheet.getRange(i + 2, tmap['Event Name']).setValue(name);
+          timeline.push({ task: r[tmap['Task'] - 1], owner: r[tmap['Owner'] - 1], due: due, offset: offset });
+          n++;
+        });
+      }
+      timeline.sort((a, b) => a.due - b.due);
+      return '✓ Tasks: ' + n + ' due dates recalculated';
+    }, { always: true });
+    step('Task calendar', () => {
+      const r = syncTaskCalendar_(cfg, ev['Event ID'], name, ev['Folder']);
+      if (!r) return '';
+      if (r.problems.length) { failed = true; return '⚠ Task calendar: ' + r.problems.join('; '); }
+      return '✓ Task calendar: ' + r.updated + ' updated' + (r.created ? ', ' + r.created + ' created' : '');
+    });
+    step('Timeline tab', () => {
+      const id = idFromUrl_(ev['Event Details']);
+      if (!id) return '';
+      writeTimelineTab_(id, timeline);
+      return '✓ Timeline tab rebuilt';
+    });
+
+    // ---- date / time / venue text inside the documents
+    const totals = plan.changes.map(() => 0);
+    targets.forEach(t => step(t.label, () => {
+      if (!plan.changes.length) return '';
+      const res = applyChanges_(t, plan.changes);
+      res.found.forEach((n, i) => { totals[i] += n; });
+      const counts = plan.changes.map((c, i) => c.label + ' ×' + res.found[i]).join(', ');
+      if (res.problems.length) { failed = true; return '⚠ ' + t.label + ': ' + counts + ' - CHECK MANUALLY: ' + res.problems.join('; '); }
+      return '✓ ' + t.label + ': ' + counts;
+    }));
+    plan.changes.forEach((c, i) => {
+      if (totals[i] === 0) report.push('⚠ ' + c.label + ' was not found in any document, so nothing was changed there.');
+    });
+
+    // ---- the event's own calendar entry
+    if (cfg['Club Calendar ID'] && ev['Calendar Event ID']) {
+      step('Calendar', () => {
+        const out = updateCalendarEvent_(cfg, ev);
+        if (out.charAt(0) === '⚠') failed = true;
+        return out;
+      });
+    }
+
+    // ---- Discord: a note about what changed, and the first message refreshed
+    if (cfg['Discord Webhook URL'] && ev['Thread ID']) {
+      step('Discord', () => {
+        const notes = plan.changes.map(c => c.label + ': ' + (c.old || '(blank)') + ' → ' + (c.new || '(blank)'));
+        if (nameChanged) notes.push('Name: ' + oldName + ' → ' + name);
+        if (cateringAdded) notes.push('Catering order sheet added');
+        if (officersAdded.length) notes.push('Officers added: ' + officersAdded.map(u => '<@' + u + '>').join(' '));
+        if (officersRemoved.length) notes.push('Officers removed: ' + officersRemoved.map(u => '<@' + u + '>').join(' '));
+        if (!notes.length) notes.push('Details refreshed.');
+        postEventMessage_(cfg, ev['Thread ID'], officersNow,
+          ':pencil2: **Event updated**\n' + notes.join('\n') + (dateChanged ? '\nTask due dates have been updated.' : ''));
+        let out = '✓ Discord: update posted';
+        try { editDiscordPost_(cfg, ev, name, timeline); out += ', first message edited'; }
+        catch (e) { out += ' (could not edit the first message: ' + e.message + ')'; }
+        return out;
+      });
+    }
+
+    // ---- remember what is now in place (only if nothing failed, so a re-run can finish the job)
+    if (failed) {
+      setText_(sheet, row, map, 'Update Progress', JSON.stringify(prog));
+    } else {
+      setText_(sheet, row, map, 'Update Progress', '-');
+      const now = placeholderValues_(ev);
+      setText_(sheet, row, map, 'Applied Date', now['{{DATE}}']);
+      setText_(sheet, row, map, 'Applied Start', now['{{START_TIME}}']);
+      setText_(sheet, row, map, 'Applied End', now['{{END_TIME}}']);
+      setText_(sheet, row, map, 'Applied Venue', now['{{VENUE}}']);
+      setText_(sheet, row, map, 'Applied Officers', officersNow.join(',') || '-');
+    }
+
+    ui.alert((failed ? 'Updated with problems' : 'Updated') + ' - ' + newDateStr,
+      report.join('\n') +
+      (failed ? '\n\nSomething did not go through. Fix the cause and run Update again - parts that already worked are not repeated.' : '') +
+      '\n\nNo files were deleted. The Discord post\'s title keeps its original date and name (Discord does not let this script rename posts).',
+      ui.ButtonSet.OK);
+  } catch (e) {
+    ui.alert('Update failed:\n\n' + e.message);
+  } finally {
+    lock.releaseLock();
+    flushLog_();
+  }
+}
+
+/** Re-creates/updates the calendar entry of every task of the selected event (titles, colours, dates) without a full update. */
+function resyncTaskCalendar() {
+  const ui = SpreadsheetApp.getUi();
+  try {
+    const ctx = selectedEvent_();
+    if (!ctx) return;
+    const { ev, cfg } = ctx;
+    if (!ev['Event ID']) { ui.alert('This event has not been created yet.'); return; }
+    const r = syncTaskCalendar_(cfg, ev['Event ID'], cleanName_(ev['Event Name']), ev['Folder']);
+    if (!r) { ui.alert('No calendar is set. Add a Task Calendar ID or Club Calendar ID on the Config tab.'); return; }
+    ui.alert((r.problems.length ? 'Task calendar synced with problems' : 'Task calendar synced') + '\n\n' +
+      r.updated + ' updated, ' + r.created + ' created' + (r.problems.length ? '\n\n⚠ ' + r.problems.join('\n⚠ ') : ''));
+  } catch (e) {
+    ui.alert('Sync failed:\n\n' + e.message);
+  }
+}
+
+// ---------------------------------------------------------------- update engine (text swaps)
+
+const CHANGE_FIELDS = [
+  { key: 'DATE', label: 'Date', col: 'Applied Date', ph: '{{DATE}}' },
+  { key: 'START', label: 'Start time', col: 'Applied Start', ph: '{{START_TIME}}' },
+  { key: 'END', label: 'End time', col: 'Applied End', ph: '{{END_TIME}}' },
+  { key: 'VENUE', label: 'Venue', col: 'Applied Venue', ph: '{{VENUE}}' },
+];
+
+/**
+ * Compares what was last written into the documents (Applied columns) with what the row says now.
+ * Returns { changes: [{key,label,old,new}], warnings: [] }.
+ */
+function buildChangePlan_(ev, folderDate) {
+  const now = placeholderValues_(ev);
+  const text = v => (v === undefined || v === null || v instanceof Date) ? '' : String(v);
+  const legacy = !text(ev['Applied Date']); // created by an older version: no record of what was written
+  const changes = [], warnings = [];
+
+  CHANGE_FIELDS.forEach(f => {
+    const nw = now[f.ph];
+    let old = text(ev[f.col]);
+    if (f.key === 'DATE' && !old && folderDate) old = fmt_(folderDate, 'EEEE d MMMM yyyy'); // fall back to the folder name
+    if (legacy && f.key !== 'DATE') {
+      if (nw) warnings.push(f.label + ' cannot be swapped automatically this time: this event was created before the script kept a record of it. Edit it by hand in the documents once; future reschedules will handle it.');
+      return;
+    }
+    if (old === nw) return;
+    if (!old) {
+      warnings.push(f.label + ' was blank when the documents were created, so there is no text to replace. Add it by hand.');
+      return;
+    }
+    if (old.length < 4) warnings.push('"' + old + '" (' + f.label.toLowerCase() + ') is very short and could also match other words - check the counts above.');
+    changes.push({ key: f.key, label: f.label, old: old, new: nw });
+  });
+  return { changes: changes, warnings: warnings };
+}
+
+function docTargets_(ev) {
+  const out = [];
+  const add = (label, url, kind) => { const id = idFromUrl_(url); if (id) out.push({ label: label, id: id, kind: kind }); };
+  add('Event Details', ev['Event Details'], 'doc');
+  add('Slides', ev['Slides'], 'slides');
+  add('Catering Order', ev['Catering Order'], 'sheet');
+  add('Feedback Form', ev['Feedback Form'], 'form');
+  return out;
+}
+
+function previewChanges_(changes, targets) {
+  const lines = [];
+  changes.forEach(c => {
+    lines.push('• ' + c.label + ': "' + c.old + '" → "' + (c.new || '(blank)') + '"');
+    let total = 0, unreadable = false;
+    const parts = targets.map(t => {
+      try { const n = countText_(t, c.old); total += n; return t.label + ' ×' + n; }
+      catch (e) { unreadable = true; return t.label + ' (unreadable)'; }
+    });
+    lines.push('      ' + parts.join('  |  ') + (total === 0 && !unreadable ? '   ⚠ not found anywhere - edited by hand? it will not be updated' : ''));
+  });
+  return lines;
+}
+
+/**
+ * Swaps old text for new in one document. Two phases through unique markers, so swaps can never collide
+ * (e.g. start 6pm→7pm while end 8pm→6pm). Phase 2 always runs, which also repairs markers left by an interrupted run.
+ */
+function applyChanges_(target, changes) {
+  const tokens = changes.map((c, i) => '@@RS' + i + c.key + '@@');
+  const found = changes.map((c, i) => c.old ? swapText_(target, c.old, tokens[i]) : 0);
+  changes.forEach((c, i) => swapText_(target, tokens[i], c.new));
+
+  const problems = [];
+  changes.forEach((c, i) => {
+    if (countText_(target, tokens[i]) > 0) problems.push(c.label + ': temporary marker left behind');
+    if (c.new && found[i] > 0 && countText_(target, c.new) < found[i]) problems.push(c.label + ': new text not found after the swap');
+  });
+  return { found: found, problems: problems };
+}
+
+function escapeRegex_(x) { return String(x).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+function escapeReplacement_(x) { return String(x).replace(/[\\$]/g, '\\$&'); }
+
+function docContainers_(doc) {
+  const out = [];
+  const walk = tabs => tabs.forEach(t => {
+    const dt = t.asDocumentTab();
+    if (dt) {
+      out.push(dt.getBody());
+      const h = dt.getHeader(); if (h) out.push(h);
+      const f = dt.getFooter(); if (f) out.push(f);
+    }
+    walk(t.getChildTabs());
+  });
+  walk(doc.getTabs());
+  return out;
+}
+
+/** How many times `find` appears (case-sensitive) in the target. */
+function countText_(target, find) {
+  if (target.kind === 'doc') {
+    const pat = escapeRegex_(find);
+    let n = 0;
+    docContainers_(DocumentApp.openById(target.id)).forEach(c => {
+      let r = c.findText(pat);
+      while (r) { n++; r = c.findText(pat, r); }
+    });
+    return n;
+  }
+  if (target.kind === 'slides') return SlidesApp.openById(target.id).replaceAllText(find, find, true);
+  if (target.kind === 'sheet') return SpreadsheetApp.openById(target.id).createTextFinder(find).matchCase(true).findAll().length;
+  if (target.kind === 'form') {
+    const f = FormApp.openById(target.id);
+    return (f.getTitle() + '\n' + (f.getDescription() || '')).split(find).length - 1;
+  }
+  return 0;
+}
+
+/** Replaces every occurrence of `find` with `repl` in the target; returns how many were replaced. */
+function swapText_(target, find, repl) {
+  if (target.kind === 'doc') {
+    const doc = DocumentApp.openById(target.id);
+    const pat = escapeRegex_(find);
+    const rep = escapeReplacement_(repl);
+    let n = 0;
+    docContainers_(doc).forEach(c => {
+      let r = c.findText(pat);
+      while (r) { n++; r = c.findText(pat, r); }
+      c.replaceText(pat, rep);
+    });
+    doc.saveAndClose();
+    return n;
+  }
+  if (target.kind === 'slides') {
+    const pres = SlidesApp.openById(target.id);
+    const n = pres.replaceAllText(find, repl, true);
+    pres.saveAndClose();
+    return n;
+  }
+  if (target.kind === 'sheet') {
+    return SpreadsheetApp.openById(target.id).createTextFinder(find).matchCase(true).replaceAllWith(repl);
+  }
+  if (target.kind === 'form') {
+    const f = FormApp.openById(target.id);
+    const title = f.getTitle(), desc = f.getDescription() || '';
+    const n = (title + '\n' + desc).split(find).length - 1;
+    if (n) { f.setTitle(title.split(find).join(repl)); f.setDescription(desc.split(find).join(repl)); }
+    return n;
+  }
+  return 0;
+}
+
+// ---------------------------------------------------------------- delete event
+
+function deleteSelectedEvent() {
+  const ui = SpreadsheetApp.getUi();
+  startClock_();
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) { ui.alert('Another run is in progress. Try again in a moment.'); return; }
+
+  try {
+    const ctx = selectedEvent_();
+    if (!ctx) return;
+    const { sheet, row, ev, cfg } = ctx;
+    const label = ev['Event Name'] || '(unnamed row)';
+
+    const created = !!ev['Event ID'];
+    const r = ui.alert(
+      'Delete "' + label + '"?',
+      created
+        ? 'This will:\n' +
+          '• move the event folder (and all files in it) to your Drive bin\n' +
+          '• delete its task rows from the Tasks tab\n' +
+          '• remove it, and its task entries, from the calendar\n' +
+          '• post a "cancelled" note in its Discord post (the post itself must be deleted by hand in Discord)\n' +
+          '• delete this row from the Events tab\n\n' +
+          'Files stay in the Drive bin for 30 days. Continue?'
+        : 'This event was never created, so only this row will be deleted. Continue?',
+      ui.ButtonSet.YES_NO
+    );
+    if (r !== ui.Button.YES) return;
+
+    const notes = [];
+
+    if (created) {
+      // folder -> bin (recoverable)
+      try { DriveApp.getFolderById(ev['Event ID']).setTrashed(true); }
+      catch (e) { notes.push('Folder not moved to bin: ' + e.message); }
+
+      // task rows + their calendar entries (bottom-up so row numbers stay valid)
+      const tasks = ss_().getSheetByName(TAB.TASKS);
+      if (tasks) {
+        ensureColumns_(tasks, TASK_HEADERS);
+        const tmap = headerMap_(tasks);
+        let taskCal = null;
+        try { taskCal = taskCalendar_(cfg); } catch (e) { notes.push('Task calendar entries not removed: ' + e.message); }
+        const all = tasks.getRange(1, 1, tasks.getMaxRows(), tasks.getLastColumn()).getValues();
+        for (let i = all.length - 1; i >= 1; i--) {
+          if (all[i][tmap['Event ID'] - 1] !== ev['Event ID']) continue;
+          const cid = all[i][tmap['Calendar Event ID'] - 1];
+          if (taskCal && cid) {
+            try { const ce = taskCal.getEventById(cid); if (ce) ce.deleteEvent(); }
+            catch (e) { notes.push('Could not remove calendar entry for "' + all[i][tmap['Task'] - 1] + '": ' + e.message); }
+          }
+          tasks.deleteRow(i + 1);
+        }
+      }
+
+      // calendar
+      if (cfg['Club Calendar ID'] && ev['Calendar Event ID']) {
+        try {
+          const cal = CalendarApp.getCalendarById(cfg['Club Calendar ID']);
+          const ce = cal && cal.getEventById(ev['Calendar Event ID']);
+          if (ce) ce.deleteEvent();
+        } catch (e) { notes.push('Calendar event not removed: ' + e.message); }
+      }
+
+      // discord
+      if (cfg['Discord Webhook URL'] && ev['Thread ID']) {
+        try {
+          postEventMessage_(cfg, ev['Thread ID'], officerIds_(ev), ':x: **This event has been cancelled/deleted.** Reminders have stopped. A moderator can delete this post.');
+        } catch (e) { notes.push('Discord note not posted: ' + e.message); }
+        if (ev['Discord Thread']) notes.push('Delete the Discord post manually: ' + ev['Discord Thread']);
+      }
+    }
+
+    sheet.deleteRow(row);
+    log_('delete', label, '', notes.length ? 'ok with notes' : 'ok', notes.join('; '));
+    ui.alert('Deleted "' + label + '".' + (notes.length ? '\n\n' + notes.join('\n') : ''));
+  } catch (e) {
+    log_('delete', '', '', 'FAILED', e.message);
+    ui.alert('Delete failed:\n\n' + e.message);
+  } finally {
+    lock.releaseLock();
+    flushLog_();
+  }
+}
+
+// ---------------------------------------------------------------- reminders
+
+function installDailyReminders() {
+  ScriptApp.getProjectTriggers()
+    .filter(t => t.getHandlerFunction() === 'sendDueReminders')
+    .forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('sendDueReminders').timeBased().everyDays(1).atHour(8).create();
+  notify_('Done. Reminders will be posted each morning around 8am.');
+}
+
+/** Shows a popup when run from the sheet menu; falls back to a toast/log when run from the editor. */
+function notify_(message) {
+  try {
+    SpreadsheetApp.getUi().alert(message);
+  } catch (e) {
+    Logger.log(message);
+    try { SpreadsheetApp.getActiveSpreadsheet().toast(message.slice(0, 200), 'Events', 10); } catch (e2) { /* no UI available */ }
+  }
+}
+
+function sendDueReminders() {
+  startClock_();
+  let err = null;
+  try { sendDueRemindersNow_(); }
+  catch (e) { err = e; log_('reminders', '', '', 'FAILED', e.message); }
+  try {                                           // the public list is independent of the private reminders
+    const cfg = getConfig_();
+    if (cfg['Public Events Webhook URL'] && cfg['Public Events Message ID']) {
+      refreshPublicEvents_(cfg, false);
+      log_('public events', '', '', 'ok', 'list refreshed');
+    }
+  } catch (e) { log_('public events', '', '', 'FAILED', e.message); }
+  flushLog_();
+  if (err) throw err;
+}
+
+function sendDueRemindersNow_() {
+  const cfg = getConfig_();
+  if (!cfg['Discord Webhook URL']) return;
+  try { refreshTasksPost_(cfg, false); } catch (e) { Logger.log('Tasks post: ' + e); }   // the shared "Tasks" post, if it has been created
+  const lead = Number(cfg['Reminder Lead Days'] || 7);
+
+  const ss = ss_();
+  const events = ss.getSheetByName(TAB.EVENTS);
+  ensureEventColumns_(events);
+  const emap = headerMap_(events);
+  const threadByEvent = {};
+  const officersByEvent = {};
+  const skip = {};
+  if (events.getLastRow() > 1) {
+    events.getRange(2, 1, events.getLastRow() - 1, events.getLastColumn()).getValues().forEach(r => {
+      const id = r[emap['Event ID'] - 1];
+      if (!id) return;
+      threadByEvent[id] = r[emap['Thread ID'] - 1];
+      officersByEvent[id] = idsFrom_(r[emap['Event Officers Discord IDs'] - 1]).slice(0, 10);
+      if (['Archived', 'Done', 'Cancelled'].indexOf(r[emap['Status'] - 1]) >= 0) skip[id] = true;
+    });
+  }
+
+  const tasks = ss.getSheetByName(TAB.TASKS);
+  if (!tasks) return;
+  ensureColumns_(tasks, TASK_HEADERS);
+  ensureTaskIds_(tasks);
+  const tmap = headerMap_(tasks);
+  const lastRow = lastDataRow_(tasks, tmap['Event ID']);
+  if (lastRow < 2) return;
+  const rows = tasks.getRange(2, 1, lastRow - 1, tasks.getLastColumn()).getValues();
+
+  const today = startOfDay_(new Date());
+  const horizon = addDays_(today, lead);
+  const base = webAppBase_(cfg);
+  const tabLink = 'https://docs.google.com/spreadsheets/d/' + ss.getId() + '/edit#gid=' + tasks.getSheetId();
+  const groups = {};
+  rows.forEach((r, i) => {
+    const id = r[tmap['Event ID'] - 1];
+    const due = r[tmap['Due Date'] - 1];
+    const done = r[tmap['Done'] - 1] === true;
+    if (!id || done || skip[id] || !threadByEvent[id] || !(due instanceof Date)) return;
+    if (due > horizon) return;
+    (groups[id] = groups[id] || []).push({
+      task: r[tmap['Task'] - 1], owner: r[tmap['Owner'] - 1], due: due,
+      taskId: r[tmap['Task ID'] - 1], row: i + 2,
+      users: idsFrom_(r[tmap['Discord Users'] - 1]), roles: idsFrom_(r[tmap['Discord Roles'] - 1]),
+    });
+  });
+
+  let posted = 0, skippedEvents = 0, failedEvents = 0;
+  Object.keys(groups).forEach(id => {
+    if (tooLate_()) { skippedEvents++; return; }   // out of time: those events are reminded tomorrow
+    const items = groups[id].sort((a, b) => a.due - b.due).map(t => {
+      const days = Math.round((startOfDay_(t.due) - today) / 86400000);
+      const when = days < 0 ? '**OVERDUE** by ' + (-days) + 'd' : days === 0 ? '**due today**' : 'due in ' + days + 'd';
+      const ping = t.users.map(u => '<@' + u + '>').concat(t.roles.map(r => '<@&' + r + '>')).join(' ');
+      const link = base
+        ? ' — [✅ Mark done](' + base + (base.indexOf('?') >= 0 ? '&' : '?') + 't=' + t.taskId + ')'
+        : ' — [open in sheet](' + tabLink + '&range=' + colLetter_(tmap['Done']) + t.row + ')';
+      return {
+        line: '• ' + t.task + (t.owner ? ' (' + t.owner + ')' : '') + ' — ' + fmt_(t.due, 'EEE d MMM') + ', ' + when + (ping ? ' — ' + ping : '') + link,
+        users: t.users, roles: t.roles,
+      };
+    });
+
+    // Discord messages are limited to 2000 characters, so send in chunks (each chunk only pings the people in it)
+    const chunks = [];
+    let cur = { text: ':alarm_clock: **Tasks coming up** — [all tasks](' + tabLink + ')', users: [], roles: [] };
+    items.forEach(it => {
+      if ((cur.text + '\n' + it.line).length > 1800) {
+        chunks.push(cur);
+        cur = { text: it.line, users: it.users.slice(), roles: it.roles.slice() };
+      } else {
+        cur.text += '\n' + it.line;
+        cur.users = cur.users.concat(it.users);
+        cur.roles = cur.roles.concat(it.roles);
+      }
+    });
+    chunks.push(cur);
+    chunks.forEach(c => {
+      try {
+        postEventMessage_(cfg, threadByEvent[id], officersByEvent[id], c.text, {
+          users: c.users.filter((v, i, a) => a.indexOf(v) === i),
+          roles: c.roles.filter((v, i, a) => a.indexOf(v) === i),
+        });
+        posted++;
+        Utilities.sleep(250);   // gentle pacing: webhooks allow only a few messages per second
+      } catch (e) { failedEvents++; Logger.log('Reminder failed for ' + id + ': ' + e); log_('reminders', id, '', 'FAILED', e.message); }
+    });
+  });
+  log_('reminders', '', '', failedEvents || skippedEvents ? 'ok with problems' : 'ok',
+    posted + ' message(s) posted' + (failedEvents ? ', ' + failedEvents + ' failed' : '') + (skippedEvents ? ', ' + skippedEvents + ' event(s) left for tomorrow (out of time)' : ''));
+}
+
+// ---------------------------------------------------------------- robustness: time budget, retries, log
+
+const RUN_BUDGET_MS = 300000;           // Apps Script stops a run at 6 minutes; stop starting new work after 5
+let RUN_START_ = Date.now();
+let LOG_BUF_ = [];
+let WHO_ = null;
+
+function startClock_() { RUN_START_ = Date.now(); }
+function tooLate_() { return Date.now() - RUN_START_ > RUN_BUDGET_MS; }
+/** Throws (with a "run it again" message) when there isn't enough time left to start the next phase safely. */
+function guard_(what) {
+  if (tooLate_()) throw new Error('Ran out of time before ' + what + '. Everything done so far is kept - run the same menu item again on this row to finish.');
+}
+
+/** Sleeps for ms unless that would leave too little of the time budget. Returns false (without sleeping) when it can't. */
+function sleepWithin_(ms) {
+  if (Date.now() - RUN_START_ + ms > RUN_BUDGET_MS) return false;
+  Utilities.sleep(ms);
+  return true;
+}
+
+/**
+ * UrlFetchApp for Discord that copes with rate limits. A 429 ("slow down") is retried after the wait Discord asks for;
+ * with opts.retry5xx a Discord server error is retried with a short backoff (only for requests that are safe to repeat).
+ * Always returns the final response; the caller decides what a non-2xx means.
+ */
+function discordFetch_(url, options, opts) {
+  opts = opts || {};
+  const req = Object.assign({ muteHttpExceptions: true }, options);
+  let res = null;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    res = UrlFetchApp.fetch(url, req);
+    const code = res.getResponseCode();
+    const hdr = name => {
+      const h = (res.getHeaders && res.getHeaders()) || {};
+      const k = Object.keys(h).filter(x => x.toLowerCase() === name)[0];
+      return k ? h[k] : '';
+    };
+    if (code === 429) {
+      let wait = 1500;
+      try { const j = JSON.parse(res.getContentText()); if (j && j.retry_after !== undefined) wait = Math.ceil(Number(j.retry_after) * 1000); }
+      catch (e) { const ra = Number(hdr('retry-after')); if (ra) wait = Math.ceil(ra * 1000); }
+      wait = Math.min(wait, 30000) + 100 + Math.floor(Math.random() * 300);
+      log_('discord', '', 'rate limit', 'retry', 'Discord asked to wait ' + wait + ' ms (attempt ' + (attempt + 1) + ')');
+      if (!sleepWithin_(wait)) return res;
+      continue;
+    }
+    if (code >= 500 && opts.retry5xx && attempt < 3) {
+      log_('discord', '', 'server error ' + code, 'retry', 'attempt ' + (attempt + 1));
+      if (!sleepWithin_(1000 * Math.pow(2, attempt))) return res;
+      continue;
+    }
+    // stay under the limit next time: if this response says no requests remain, wait out the window
+    if (hdr('x-ratelimit-remaining') === '0') {
+      const reset = Number(hdr('x-ratelimit-reset-after'));
+      if (reset > 0) sleepWithin_(Math.min(Math.ceil(reset * 1000), 5000));
+    }
+    return res;
+  }
+  return res;
+}
+
+/**
+ * Runs fn, retrying a few times when Google says "too many times / try again". With createLike, only the
+ * rate-limit message is retried (the request was refused, so nothing was created and a retry cannot duplicate it).
+ */
+function retry_(fn, label, createLike) {
+  const re = createLike ? /too many times|rate limit/i
+    : /too many times|rate limit|try again|server error|backend error|internal error|temporar|timed out|unavailable/i;
+  for (let n = 0; ; n++) {
+    try { return fn(); }
+    catch (e) {
+      if (n >= 3 || !re.test(String(e && e.message)) || tooLate_()) throw e;
+      log_('google', '', label || '', 'retry', String(e.message).slice(0, 200));
+      Utilities.sleep(1000 * (n + 1) + Math.floor(Math.random() * 500));
+    }
+  }
+}
+
+/** Queues a Log row; flushLog_ writes the queue in one go at the end of the run. */
+function log_(action, event, step, result, detail) {
+  if (WHO_ === null) WHO_ = signedInEmail_() || 'automatic';
+  LOG_BUF_.push([new Date(), WHO_, action, event || '', step || '', result || '', String(detail || '').slice(0, 500)]);
+}
+
+function flushLog_() {
+  if (!LOG_BUF_.length) return;
+  const rows = LOG_BUF_;
+  LOG_BUF_ = [];
+  try {
+    const sh = getOrCreateTab_(ss_(), TAB.LOG, LOG_HEADERS);
+    sh.setFrozenRows(1);
+    const first = Math.max(sh.getLastRow(), 1) + 1;
+    sh.getRange(first, 1, rows.length, LOG_HEADERS.length).setValues(rows);
+    sh.getRange(first, 1, rows.length, 1).setNumberFormat('yyyy-mm-dd hh:mm:ss');
+    if (sh.getLastRow() > 3000) sh.deleteRows(2, 1000);   // keep the tab small
+  } catch (e) { Logger.log('Log write failed: ' + e); }
+}
+
+/** What an Update would put in place; if it matches what a half-finished Update was aiming for, its finished steps are skipped. */
+function updateFingerprint_(ev, name) {
+  const v = placeholderValues_(ev);
+  return [name, fmt_(ev['Date'], 'yyyy-MM-dd'), v['{{START_TIME}}'], v['{{END_TIME}}'], v['{{VENUE}}'],
+    officerIds_(ev).join(','), String(ev['Semester (optional)'] || '')].join('|');
+}
+
+// ---------------------------------------------------------------- public "upcoming events" list
+
+/** Menu: posts the public events message if there isn't one yet, otherwise refreshes it now. */
+function createOrRefreshPublicEvents() {
+  startClock_();
+  try {
+    const cfg = getConfig_();
+    requireConfig_(cfg, ['Public Events Webhook URL']);
+    const msg = refreshPublicEvents_(cfg, true);
+    log_('public events', '', '', 'ok', msg.split('\n')[0]);
+    notify_(msg);
+  } catch (e) {
+    log_('public events', '', '', 'FAILED', e.message);
+    notify_('Public events list failed:\n\n' + e.message);
+  } finally {
+    flushLog_();
+  }
+}
+
+/** Created events from today to N days ahead, soonest first: { shown (up to the max), total }. */
+function publicEvents_(cfg) {
+  const days = Math.max(1, Number(cfg['Public Events Days Ahead']) || 14);
+  const max = Math.min(25, Math.max(1, Number(cfg['Public Events Max']) || 10));
+  const sh = ss_().getSheetByName(TAB.EVENTS);
+  ensureEventColumns_(sh);
+  const map = headerMap_(sh);
+  const today = startOfDay_(new Date());
+  const last = addDays_(today, days);
+  const found = [];
+  if (sh.getLastRow() > 1) {
+    sh.getRange(2, 1, sh.getLastRow() - 1, sh.getLastColumn()).getValues().forEach(r => {
+      const ev = {};
+      Object.keys(map).forEach(h => { ev[h] = r[map[h] - 1]; });
+      if (ev['Status'] !== 'Created' || !ev['Event Name'] || !(ev['Date'] instanceof Date)) return;
+      const d = startOfDay_(ev['Date']);
+      if (d < today || d > last) return;
+      found.push(ev);
+    });
+  }
+  found.sort((a, b) => a['Date'] - b['Date'] || (timeParts_(a['Start Time']) || [0, 0])[0] - (timeParts_(b['Start Time']) || [0, 0])[0]);
+  return { shown: found.slice(0, max), total: found.length, days: days };
+}
+
+function buildPublicPayload_(cfg) {
+  const r = publicEvents_(cfg);
+  const lines = r.shown.map(ev =>
+    '**' + fmt_(ev['Date'], 'EEE d MMM') + '**' + timeRange_(ev) + '\n' + cleanName_(ev['Event Name']) +
+    (ev['Venue'] ? ' · 📍 ' + ev['Venue'] : ''));
+  let body = lines.length ? lines.join('\n\n') : 'No events in the next ' + (r.days === 14 ? 'two weeks' : r.days + ' days') + ' - check back soon!';
+  if (r.total > r.shown.length) body += '\n\n…and ' + (r.total - r.shown.length) + ' more coming up';
+  return {
+    content: '',
+    embeds: [{
+      title: '📅 Upcoming events',
+      description: body.slice(0, 4096),
+      color: 5793266,
+      footer: { text: 'Updates every day at 8am' },
+      timestamp: new Date().toISOString(),
+    }],
+    allowed_mentions: { parse: [] },
+  };
+}
+
+/** Edits the public events message (or posts it when createIfMissing). Returns a status line ('' if nothing to do). */
+function refreshPublicEvents_(cfg, createIfMissing) {
+  const hook = cfg['Public Events Webhook URL'];
+  if (!hook) return '';
+  const payload = buildPublicPayload_(cfg);
+  const id = cfg['Public Events Message ID'];
+  if (id) {
+    const res = discordFetch_(hook + '/messages/' + encodeURIComponent(id),
+      { method: 'patch', contentType: 'application/json', payload: JSON.stringify(payload) }, { retry5xx: true });
+    const code = res.getResponseCode();
+    if (code < 300) return 'The public events list was updated.';
+    if (code !== 404) throw new Error('Discord returned ' + code + ': ' + res.getContentText().slice(0, 200));
+    if (!createIfMissing) throw new Error('The public events message no longer exists. Run Events > Create / refresh public events list to post a new one.');
+  } else if (!createIfMissing) {
+    return '';
+  }
+  const res = discordFetch_(hook + '?wait=true', { method: 'post', contentType: 'application/json', payload: JSON.stringify(payload) });
+  if (res.getResponseCode() >= 300) {
+    throw new Error('Discord returned ' + res.getResponseCode() + ': ' + res.getContentText().slice(0, 200) +
+      '\n\nThe webhook must belong to a normal text channel (a forum channel needs a post title).');
+  }
+  setConfigValue_('Public Events Message ID', JSON.parse(res.getContentText()).id);
+  return 'The public events list was posted. Pin it in the channel if you like.';
+}
+
+// ---------------------------------------------------------------- shared "Tasks" forum post
+
+const TASKS_POST_LIMIT = 20;
+
+/** Menu: creates the "Tasks" forum post if it doesn't exist yet, otherwise refreshes its message now. */
+function createOrRefreshTasksPost() {
+  try {
+    const cfg = getConfig_();
+    requireConfig_(cfg, ['Discord Webhook URL']);
+    const msg = refreshTasksPost_(cfg, true);
+    log_('tasks post', '', '', 'ok', msg.split('\n')[0]);
+    notify_(msg);
+  } catch (e) {
+    log_('tasks post', '', '', 'FAILED', e.message);
+    notify_('Tasks post failed:\n\n' + e.message);
+  } finally {
+    flushLog_();
+  }
+}
+
+/** The next outstanding tasks (any event that isn't Done/Cancelled/Archived), soonest first. */
+function upcomingTasks_(cfg) {
+  const ss = ss_();
+  const events = ss.getSheetByName(TAB.EVENTS);
+  ensureEventColumns_(events);
+  const emap = headerMap_(events);
+  const info = {};
+  if (events.getLastRow() > 1) {
+    events.getRange(2, 1, events.getLastRow() - 1, events.getLastColumn()).getValues().forEach(r => {
+      const id = r[emap['Event ID'] - 1];
+      if (id) info[id] = { thread: r[emap['Thread ID'] - 1], skip: ['Archived', 'Done', 'Cancelled'].indexOf(r[emap['Status'] - 1]) >= 0 };
+    });
+  }
+  const tasks = ss.getSheetByName(TAB.TASKS);
+  if (!tasks) return [];
+  ensureColumns_(tasks, TASK_HEADERS);
+  ensureTaskIds_(tasks);
+  const tmap = headerMap_(tasks);
+  const last = lastDataRow_(tasks, tmap['Event ID']);
+  if (last < 2) return [];
+  const tabLink = 'https://docs.google.com/spreadsheets/d/' + ss.getId() + '/edit#gid=' + tasks.getSheetId();
+  const base = webAppBase_(cfg);
+  const out = [];
+  out.undated = 0;   // unticked tasks with no usable due date: can't be listed, but still count as outstanding
+  tasks.getRange(2, 1, last - 1, tasks.getLastColumn()).getValues().forEach((r, i) => {
+    const id = r[tmap['Event ID'] - 1], due = r[tmap['Due Date'] - 1];
+    if (!id || !info[id] || info[id].skip || r[tmap['Done'] - 1] === true) return;
+    if (!(due instanceof Date)) { out.undated++; return; }
+    const taskId = r[tmap['Task ID'] - 1];
+    out.push({
+      task: r[tmap['Task'] - 1], event: r[tmap['Event Name'] - 1], owner: r[tmap['Owner'] - 1], due: due,
+      users: idsFrom_(r[tmap['Discord Users'] - 1]), roles: idsFrom_(r[tmap['Discord Roles'] - 1]),
+      thread: info[id].thread,
+      done: base ? base + (base.indexOf('?') >= 0 ? '&' : '?') + 't=' + taskId
+                 : tabLink + '&range=' + colLetter_(tmap['Done']) + (i + 2),
+    });
+  });
+  out.sort((a, b) => a.due - b.due);
+  return out;
+}
+
+/** Embed holding the next 20 tasks; mentions inside embeds show names but never notify anyone. */
+function buildTasksPayload_(cfg) {
+  const all = upcomingTasks_(cfg);
+  const today = startOfDay_(new Date());
+  const FOOT = '\n\n-# Updates every day at 8am';
+  const render = t => {
+    const days = Math.round((startOfDay_(t.due) - today) / 86400000);
+    const when = days < 0 ? '🔴 **OVERDUE ' + (-days) + 'd**' : days === 0 ? '🟠 **today**' : 'in ' + days + 'd';
+    const ev = (cfg['Discord Server ID'] && t.thread)
+      ? '[' + t.event + '](https://discord.com/channels/' + cfg['Discord Server ID'] + '/' + t.thread + ')' : t.event;
+    const who = [t.owner ? String(t.owner) : ''].concat(t.users.map(u => '<@' + u + '>'), t.roles.map(r => '<@&' + r + '>')).filter(Boolean).join(' ');
+    return '**' + t.task + '** — ' + ev + '\n' + fmt_(t.due, 'EEE d MMM') + ' (' + when + ')' + (who ? ' · ' + who : '') + ' · [✅ Mark done](' + t.done + ')';
+  };
+  const total = all.length + (all.undated || 0);   // every unticked task on events that are still running
+  let shown = all.slice(0, TASKS_POST_LIMIT);
+  let body;
+  for (;;) {
+    const more = total - shown.length;               // everything outstanding that isn't listed above
+    body = shown.length ? shown.map(render).join('\n\n') : (more > 0 ? '' : 'Nothing outstanding. 🎉');
+    if (more > 0) body += (body ? '\n\n' : '') + '…and ' + more + ' more not shown';
+    if (body.length + FOOT.length <= 4000 || shown.length <= 1) break;
+    shown = shown.slice(0, shown.length - 1);   // stay inside Discord's embed size limit
+  }
+  return {
+    content: '',
+    embeds: [{ title: '📋 Upcoming tasks', description: (body + FOOT).slice(0, 4096), color: 5793266 }],
+    allowed_mentions: { parse: [] },
+  };
+}
+
+/** Edits the Tasks post's message (or creates the post when createIfMissing). Returns a status line. */
+function refreshTasksPost_(cfg, createIfMissing) {
+  const payload = buildTasksPayload_(cfg);
+  const id = cfg['Tasks Thread ID'];
+  if (id) {
+    const res = discordFetch_(cfg['Discord Webhook URL'] + '/messages/' + encodeURIComponent(id) + '?thread_id=' + encodeURIComponent(id),
+      { method: 'patch', contentType: 'application/json', payload: JSON.stringify(payload) }, { retry5xx: true });
+    const code = res.getResponseCode();
+    if (code < 300) return 'The Tasks post was updated.';
+    if (code !== 404) throw new Error('Discord returned ' + code + ': ' + res.getContentText().slice(0, 200));
+    if (!createIfMissing) throw new Error('The Tasks post no longer exists. Run Events > Create / refresh Tasks post in Discord to make a new one.');
+  } else if (!createIfMissing) {
+    return '';
+  }
+  const body = Object.assign({ thread_name: 'Tasks' }, payload);
+  const res = discordFetch_(cfg['Discord Webhook URL'] + '?wait=true',
+    { method: 'post', contentType: 'application/json', payload: JSON.stringify(body) });
+  if (res.getResponseCode() >= 300) {
+    throw new Error('Discord returned ' + res.getResponseCode() + ': ' + res.getContentText().slice(0, 200) +
+      '\n\nIf your forum requires a tag on every post, create the "Tasks" post by hand, tag it, and paste its ID into Config > Tasks Thread ID.');
+  }
+  const threadId = JSON.parse(res.getContentText()).channel_id;
+  setConfigValue_('Tasks Thread ID', threadId);
+  return 'The "Tasks" post was created in your forum channel.' + (cfg['Discord Server ID'] ? '\nhttps://discord.com/channels/' + cfg['Discord Server ID'] + '/' + threadId : '');
+}
+
+/** Writes a value into the Config tab (as plain text), adding the row if it is missing. */
+function setConfigValue_(key, value) {
+  const sh = ss_().getSheetByName(TAB.CONFIG);
+  const keys = sh.getRange(1, 1, Math.max(sh.getLastRow(), 1), 1).getValues().map(r => String(r[0]).trim());
+  let at = keys.indexOf(key) + 1;
+  if (!at) { sh.appendRow([key, '', '']); at = sh.getLastRow(); }
+  const cell = sh.getRange(at, 2);
+  cell.setNumberFormat('@');
+  cell.setValue(String(value));
+}
+
+// ---------------------------------------------------------------- "Mark done" web app
+
+/** Page opened from a Discord reminder link: shows the task and a single button. */
+function doGet(e) {
+  const id = e && e.parameter && e.parameter.t;
+  const found = id ? findTask_(String(id)) : null;
+  let body;
+  if (!found) {
+    body = '<h2>Link not valid</h2><p>This task could not be found. It may have been deleted.</p>';
+  } else {
+    const m = found.tmap, v = found.vals;
+    const done = v[m['Done'] - 1] === true;
+    const by = m['Done By'] ? String(v[m['Done By'] - 1] || '') : '';
+    const email = signedInEmail_();
+    const prefill = email ? nameFromEmail_(email) : '';
+    const due = v[m['Due Date'] - 1] instanceof Date ? fmt_(v[m['Due Date'] - 1], 'EEE d MMM yyyy') : '';
+    const info = '<p><b>' + esc_(v[m['Task'] - 1]) + '</b><br>' + esc_(v[m['Event Name'] - 1]) + (due ? ' &middot; due ' + due : '') + '</p>';
+    body = done
+      ? '<h2>Already done ✓</h2>' + info + (by ? '<p>Marked done by ' + esc_(by) + '.</p>' : '')
+      : '<h2>Mark this task as done?</h2>' + info +
+        '<p><label>Your name<br><input id="n" maxlength="40" placeholder="e.g. Alex" value="' + esc_(prefill) + '"></label>' +
+        (email ? '<br><small>Signed in as ' + esc_(email) + '</small>' : '') + '</p>' +
+        '<button id="b" onclick="go()">✅ Mark done</button><p id="m"></p>' +
+        '<script>' +
+        'var n=document.getElementById("n"),b=document.getElementById("b"),m=document.getElementById("m");' +
+        'try{if(!n.value){n.value=localStorage.getItem("rs_name")||"";}}catch(e){}' +
+        'function go(){var name=n.value.trim();if(!name){m.textContent="Please enter your name.";return;}' +
+        'try{localStorage.setItem("rs_name",name);}catch(e){}' +
+        'b.disabled=true;m.textContent="";' +
+        'google.script.run.withSuccessHandler(function(r){m.textContent=r;b.style.display="none";n.disabled=true;})' +
+        '.withFailureHandler(function(e){m.textContent="Something went wrong: "+e.message;b.disabled=false;})' +
+        '.markTaskDone(' + JSON.stringify(String(id)) + ',name);}' +
+        '</script>';
+  }
+  return HtmlService.createHtmlOutput(
+    '<!DOCTYPE html><html><head><base target="_top"><style>' +
+    'body{font-family:Arial,sans-serif;max-width:420px;margin:48px auto;padding:0 16px;color:#222}' +
+    'input{font-size:16px;padding:8px;width:100%;box-sizing:border-box;margin-top:4px}' +
+    'button{font-size:16px;padding:12px 20px;border:0;border-radius:6px;background:#1a73e8;color:#fff;cursor:pointer}' +
+    'button:disabled{opacity:.5}</style></head><body>' + body + '</body></html>'
+  ).setTitle('Mark task done').addMetaTag('viewport', 'width=device-width, initial-scale=1');
+}
+
+/** Called by the page above (must stay public so google.script.run can reach it). */
+function markTaskDone(taskId, who) {
+  // keep names plain: no line breaks, no Discord/markdown formatting, no @mentions, max 40 characters
+  const email = signedInEmail_(); // only available for accounts in the same Google Workspace domain as the owner
+  let name = String(who || '').replace(/[\r\n]+/g, ' ').replace(/[*_`~|>@\\<\[\]]/g, '').trim().slice(0, 40);
+  if (!name && email) name = nameFromEmail_(email);
+  if (!name) throw new Error('Please enter your name.');
+
+  startClock_();
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    let found = findTask_(String(taskId));
+    if (!found) throw new Error('Task not found.');
+    ensureColumns_(found.sh, TASK_HEADERS);
+    found = findTask_(String(taskId));
+    const m = found.tmap, v = found.vals;
+    if (v[m['Done'] - 1] === true) {
+      const prev = m['Done By'] ? String(v[m['Done By'] - 1] || '') : '';
+      return 'Already marked done' + (prev ? ' by ' + prev : '') + ' ✓';
+    }
+    found.sh.getRange(found.row, m['Done']).setValue(true);
+    found.sh.getRange(found.row, m['Done By']).setValue(name);
+    if (email) found.sh.getRange(found.row, m['Done By Email']).setValue(email);
+    found.sh.getRange(found.row, m['Done At']).setNumberFormat('ddd d mmm h:mm AM/PM').setValue(new Date());
+
+    try {
+      const cfg = getConfig_();
+      const info = eventDiscordInfo_(v[m['Event ID'] - 1]);
+      if (cfg['Discord Webhook URL'] && info.thread) {
+        postEventMessage_(cfg, info.thread, info.officers, ':white_check_mark: **' + v[m['Task'] - 1] + '** marked done by **' + name + '**.');
+      }
+    } catch (err) { Logger.log('Discord confirm failed: ' + err); }
+    log_('mark done', v[m['Event Name'] - 1], v[m['Task'] - 1], 'ok', 'by ' + name);
+    return 'Marked done ✓ - thanks, ' + name + '!';
+  } finally {
+    lock.releaseLock();
+    flushLog_();
+  }
+}
+
+function findTask_(taskId) {
+  const sh = ss_().getSheetByName(TAB.TASKS);
+  if (!sh) return null;
+  const tmap = headerMap_(sh);
+  if (!tmap['Task ID']) return null;
+  const ids = sh.getRange(1, tmap['Task ID'], sh.getMaxRows(), 1).getValues();
+  for (let i = 1; i < ids.length; i++) {
+    if (ids[i][0] === taskId) {
+      const vals = sh.getRange(i + 1, 1, 1, sh.getLastColumn()).getValues()[0];
+      return { sh: sh, tmap: tmap, row: i + 1, vals: vals };
+    }
+  }
+  return null;
+}
+
+function esc_(x) {
+  return String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+// ---------------------------------------------------------------- timeline
+
+function buildTimeline_(eventDate) {
+  const sh = ss_().getSheetByName(TAB.TEMPLATE);
+  if (!sh || sh.getLastRow() < 2) return [];
+  const map = ensureColumns_(sh, TEMPLATE_HEADERS);
+  const rows = sh.getRange(2, 1, sh.getLastRow() - 1, sh.getLastColumn()).getValues();
+  const cell = (r, h) => (r[map[h] - 1] === undefined || r[map[h] - 1] === null) ? '' : r[map[h] - 1];
+  return rows
+    .filter(r => cell(r, 'Task') !== '' && cell(r, 'Offset Days') !== '')
+    .map(r => {
+      const offset = Number(cell(r, 'Offset Days'));
+      return {
+        task: cell(r, 'Task'), owner: cell(r, 'Owner'), offset: offset, due: addDays_(eventDate, offset),
+        users: idsFrom_(cell(r, 'Discord Users')).join(', '), roles: idsFrom_(cell(r, 'Discord Roles')).join(', '),
+        calTitle: normaliseTitleColour_(cell(r, 'Calendar Title'), cell(r, 'Colour'))[0],
+        colour: normaliseTitleColour_(cell(r, 'Calendar Title'), cell(r, 'Colour'))[1],
+      };
+    })
+    .sort((a, b) => a.due - b.due);
+}
+
+function writeTasks_(eventId, eventName, timeline) {
+  if (!timeline.length) return;
+  const sh = ss_().getSheetByName(TAB.TASKS);
+  const tmap = ensureColumns_(sh, TASK_HEADERS);
+  const ids = sh.getRange(1, tmap['Event ID'], sh.getMaxRows(), 1).getValues().map(r => r[0]);
+  if (ids.indexOf(eventId) >= 0) return; // idempotent: already written by a previous run
+  appendTaskRows_(eventId, eventName, timeline);
+}
+
+/** Adds task rows for the event after the last row that really has an Event ID, building each row by header name. */
+function appendTaskRows_(eventId, eventName, timeline) {
+  if (!timeline.length) return;
+  const sh = ss_().getSheetByName(TAB.TASKS);
+  const tmap = ensureColumns_(sh, TASK_HEADERS);
+
+  // sh.getLastRow() is wrong here: the pre-filled checkboxes in the Done column make Sheets think the sheet is full down to row 1001.
+  const start = lastDataRow_(sh, tmap['Event ID']) + 1;
+  const width = sh.getLastColumn();
+  const values = timeline.map(t => {
+    const row = new Array(width).fill('');
+    const put = (h, v) => { row[tmap[h] - 1] = v; };
+    const fixed = normaliseTitleColour_(t.calTitle, t.colour);
+    put('Event ID', eventId);
+    put('Event Name', eventName);
+    put('Task', t.task);
+    put('Owner', t.owner);
+    put('Due Date', t.due);
+    put('Offset Days', t.offset);
+    put('Done', false);
+    put('Task ID', Utilities.getUuid());
+    put('Calendar Title', fixed[0]);
+    put('Colour', fixed[1]);
+    put('Discord Users', t.users || '');
+    put('Discord Roles', t.roles || '');
+    return row;
+  });
+  const needed = start + values.length - 1;
+  if (needed > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), needed - sh.getMaxRows());
+
+  ['Discord Users', 'Discord Roles'].forEach(h => sh.getRange(start, tmap[h], values.length, 1).setNumberFormat('@'));
+  sh.getRange(start, 1, values.length, width).setValues(values);
+  sh.getRange(start, tmap['Done'], values.length, 1).insertCheckboxes();
+  sh.getRange(start, tmap['Due Date'], values.length, 1).setNumberFormat('ddd d mmm yyyy');
+}
+
+const TIMELINE_TAB = 'Timeline';
+
+/**
+ * Writes the timeline into its own "Timeline" tab of the Event Details doc (creating the tab if needed,
+ * and rebuilding its contents if it already exists, e.g. after an update).
+ * Needs the Docs advanced service (see appsscript.json) because Apps Script's DocumentApp can't create tabs.
+ */
+function writeTimelineTab_(docId, timeline) {
+  const tabId = ensureTimelineTab_(docId);
+  const doc = DocumentApp.openById(docId);
+  const body = doc.getTab(tabId).asDocumentTab().getBody();
+  body.clear();
+
+  const heading = body.getParagraphs()[0];
+  heading.setText('Timeline');
+  heading.setHeading(DocumentApp.ParagraphHeading.HEADING1);
+  body.appendParagraph('Due dates are calculated from the event date. Tick tasks off on the Tasks tab of the Club Event Manager sheet.');
+
+  const cells = [['Task', 'Owner', 'Due']].concat(
+    timeline.map(t => [String(t.task), String(t.owner || ''), fmt_(t.due, 'EEE d MMM yyyy')])
+  );
+  styleTable_(body.appendTable(cells));
+  doc.saveAndClose();
+}
+
+function ensureTimelineTab_(docId) {
+  const doc = DocumentApp.openById(docId);
+  const existing = doc.getTabs().filter(t => t.getTitle() === TIMELINE_TAB);
+  doc.saveAndClose();
+  if (existing.length) return existing[0].getId();
+
+  const res = Docs.Documents.batchUpdate(
+    { requests: [{ addDocumentTab: { tabProperties: { title: TIMELINE_TAB } } }] },
+    docId
+  );
+  return res.replies[0].addDocumentTab.tabProperties.tabId;
+}
+
+function styleTable_(table) {
+  table.getRow(0).editAsText().setBold(true);
+}
+
+// ---------------------------------------------------------------- clash check
+
+/** Returns human-readable clash descriptions for the event's date. */
+function findClashes_(cfg, ev, currentRow, ownCalendarEventId) {
+  const date = ev['Date'];
+  const out = [];
+  const dayStr = fmt_(date, 'yyyy-MM-dd');
+  const taskCalIds = taskCalendarEventIds_(); // our own task entries are not clashes
+
+  String(cfg['Clash Calendar IDs'] || '').split(',').map(s => s.trim()).filter(Boolean).forEach(id => {
+    let cal = null;
+    try { cal = CalendarApp.getCalendarById(id); } catch (e) { /* handled below */ }
+    if (!cal) { out.push('(Could not read calendar ' + id + ' - are you subscribed to it?)'); return; }
+    cal.getEventsForDay(date).forEach(e => {
+      if (ownCalendarEventId && e.getId() === ownCalendarEventId) return;
+      if (taskCalIds[e.getId()]) return;
+      out.push('Calendar "' + cal.getName() + '": ' + e.getTitle());
+    });
+  });
+
+  const ss = ss_();
+  const ext = ss.getSheetByName(TAB.EXTERNAL);
+  if (ext && ext.getLastRow() > 1) {
+    ext.getRange(2, 1, ext.getLastRow() - 1, 3).getValues().forEach(r => {
+      if (r[0] instanceof Date && fmt_(r[0], 'yyyy-MM-dd') === dayStr) {
+        out.push('Known external event: ' + r[1] + (r[2] ? ' (' + r[2] + ')' : ''));
+      }
+    });
+  }
+
+  const events = ss.getSheetByName(TAB.EVENTS);
+  const map = headerMap_(events);
+  if (events.getLastRow() > 1) {
+    events.getRange(2, 1, events.getLastRow() - 1, events.getLastColumn()).getValues().forEach((r, i) => {
+      if (i + 2 === currentRow) return;
+      const d = r[map['Date'] - 1];
+      const status = r[map['Status'] - 1];
+      if (d instanceof Date && fmt_(d, 'yyyy-MM-dd') === dayStr && status !== 'Cancelled') {
+        out.push('Another event in this sheet: ' + r[map['Event Name'] - 1]);
+      }
+    });
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- calendar
+
+function eventTimes_(ev) {
+  const d = ev['Date'];
+  const st = timeParts_(ev['Start Time']);
+  if (!st) return { allDay: true, date: d };
+  const en = timeParts_(ev['End Time']);
+  const y = Number(fmt_(d, 'yyyy')), m = Number(fmt_(d, 'M')) - 1, day = Number(fmt_(d, 'd'));
+  const start = new Date(y, m, day, st[0], st[1]);
+  const end = en ? new Date(y, m, day, en[0], en[1]) : new Date(start.getTime() + 2 * 3600000);
+  return { allDay: false, start: start, end: end };
+}
+
+function createCalendarEvent_(cfg, ev, name) {
+  const cal = CalendarApp.getCalendarById(cfg['Club Calendar ID']);
+  if (!cal) throw new Error('Cannot open the Club Calendar - check the ID in Config.');
+  const t = eventTimes_(ev);
+  const opts = { location: ev['Venue'] || '' };
+  const e = retry_(() => t.allDay ? cal.createAllDayEvent(name, t.date, opts) : cal.createEvent(name, t.start, t.end, opts), 'calendar event', true);
+  return e.getId();
+}
+
+/** Updates the calendar entry and re-reads it to confirm. Returns a short status line. */
+function updateCalendarEvent_(cfg, ev) {
+  const cal = CalendarApp.getCalendarById(cfg['Club Calendar ID']);
+  const e = cal && cal.getEventById(ev['Calendar Event ID']);
+  if (!e) return '⚠ Calendar: entry not found (deleted by hand?) - nothing updated';
+  const t = eventTimes_(ev);
+  retry_(() => {
+    e.setTitle(cleanName_(ev['Event Name']));
+    if (t.allDay) e.setAllDayDate(t.date); else e.setTime(t.start, t.end);
+    e.setLocation(String(ev['Venue'] || ''));
+  }, 'calendar update');
+
+  const check = cal.getEventById(ev['Calendar Event ID']);
+  const venueOk = check.getLocation() === String(ev['Venue'] || '');
+  const timeOk = t.allDay
+    ? check.isAllDayEvent() && fmt_(check.getAllDayStartDate(), 'yyyy-MM-dd') === fmt_(t.date, 'yyyy-MM-dd')
+    : Math.abs(check.getStartTime() - t.start) < 60000 && Math.abs(check.getEndTime() - t.end) < 60000;
+  return (timeOk && venueOk ? '✓' : '⚠') + ' Calendar: ' +
+    (t.allDay ? 'all-day ' + fmt_(t.date, 'EEE d MMM') : fmt_(t.start, 'EEE d MMM, h:mm a') + ' - ' + fmt_(t.end, 'h:mm a')) +
+    (ev['Venue'] ? ', ' + ev['Venue'] : '') + (timeOk && venueOk ? '' : ' (could not confirm the change - check the calendar)');
+}
+
+// ---------------------------------------------------------------- discord
+
+function linksFromEvent_(ev) {
+  return {
+    folder: ev['Folder'], details: ev['Event Details'], slides: ev['Slides'],
+    form: ev['Feedback Form'], catering: ev['Catering Order'] || '',
+  };
+}
+
+function buildDiscordContent_(ev, name, links, timeline) {
+  const lines = [
+    '**' + name + '**',
+    ':calendar: ' + fmt_(ev['Date'], 'EEEE d MMMM yyyy') + timeRange_(ev) + (ev['Venue'] ? '  |  :round_pushpin: ' + ev['Venue'] : ''),
+    '',
+    ':file_folder: [Event folder](<' + links.folder + '>)',
+    ':page_facing_up: [Event Details](<' + links.details + '>)',
+    ':bar_chart: [Slides](<' + links.slides + '>)',
+    ':clipboard: [Feedback form](<' + links.form + '>)',
+  ];
+  if (links.catering) lines.push(':fork_and_knife: [Catering order](<' + links.catering + '>)');
+  const officers = officerIds_(ev);
+  if (officers.length) lines.push('', ':busts_in_silhouette: **Officers:** ' + officers.map(u => '<@' + u + '>').join(' '));
+  lines.push('', '**Timeline**');
+  timeline.forEach(t => lines.push('• ' + fmt_(t.due, 'EEE d MMM') + ' — ' + t.task + (t.owner ? ' (' + t.owner + ')' : '')));
+  return lines.join('\n').slice(0, 2000);
+}
+
+function createDiscordPost_(cfg, ev, name, links, timeline, appliedTags) {
+  const res = discordFetch_(cfg['Discord Webhook URL'] + '?wait=true', {
+    method: 'post',
+    contentType: 'application/json',
+    payload: JSON.stringify({
+      thread_name: (fmt_(ev['Date'], 'yyyy-MM-dd') + ' ' + name).slice(0, 100),
+      content: buildDiscordContent_(ev, name, links, timeline),
+      flags: 4,
+      allowed_mentions: { parse: [], users: officerIds_(ev) },
+      applied_tags: (appliedTags || []).slice(0, 5),
+    }),
+  });
+  if (res.getResponseCode() >= 300) {
+    throw new Error('Discord returned ' + res.getResponseCode() + ': ' + res.getContentText().slice(0, 200));
+  }
+  // for a forum webhook the returned message's channel_id is the new post (thread) id
+  return JSON.parse(res.getContentText()).channel_id;
+}
+
+/** Edits the first message of the forum post (its id equals the thread id) so date, time, venue and timeline are current. */
+function editDiscordPost_(cfg, ev, name, timeline) {
+  const res = discordFetch_(
+    cfg['Discord Webhook URL'] + '/messages/' + encodeURIComponent(ev['Thread ID']) + '?thread_id=' + encodeURIComponent(ev['Thread ID']),
+    {
+      method: 'patch',
+      contentType: 'application/json',
+      payload: JSON.stringify({ content: buildDiscordContent_(ev, name, linksFromEvent_(ev), timeline), allowed_mentions: { parse: [], users: officerIds_(ev) } }),
+    },
+    { retry5xx: true }
+  );
+  if (res.getResponseCode() >= 300) {
+    throw new Error('Discord returned ' + res.getResponseCode() + ': ' + res.getContentText().slice(0, 200));
+  }
+}
+
+function postToThread_(cfg, threadId, content, mentions) {
+  const res = discordFetch_(cfg['Discord Webhook URL'] + '?thread_id=' + encodeURIComponent(threadId), {
+    method: 'post',
+    contentType: 'application/json',
+    // nobody is pinged unless they are explicitly listed in `mentions`
+    payload: JSON.stringify({
+      content: content.slice(0, 2000),
+      flags: 4,
+      allowed_mentions: { parse: [], users: ((mentions && mentions.users) || []).slice(0, 100), roles: ((mentions && mentions.roles) || []).slice(0, 100) },
+    }),
+  });
+  if (res.getResponseCode() >= 300) {
+    throw new Error('Discord returned ' + res.getResponseCode() + ': ' + res.getContentText().slice(0, 200));
+  }
+}
+
+// ---------------------------------------------------------------- template filling
+
+function placeholderValues_(ev) {
+  return {
+    '{{EVENT_NAME}}': String(ev['Event Name']),
+    '{{DATE}}': fmt_(ev['Date'], 'EEEE d MMMM yyyy'),
+    '{{START_TIME}}': ev['Start Time'] ? fmt_(ev['Start Time'], 'h:mm a') : '',
+    '{{END_TIME}}': ev['End Time'] ? fmt_(ev['End Time'], 'h:mm a') : '',
+    '{{VENUE}}': String(ev['Venue'] || ''),
+    '{{TIMELINE}}': 'See the Timeline tab.',
+  };
+}
+
+/** Either pass a vars map, or a single (find, replace) pair of literal strings. */
+function replaceInDoc_(docId, vars, find, replace) {
+  const doc = DocumentApp.openById(docId);
+  const pairs = vars ? Object.keys(vars).map(k => [k, vars[k]]) : [[find, replace]];
+  const targets = [doc.getBody(), doc.getHeader(), doc.getFooter()].filter(Boolean);
+  pairs.forEach(p => {
+    const pattern = p[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const value = String(p[1]).replace(/[\\$]/g, '\\$&');
+    targets.forEach(t => t.replaceText(pattern, value));
+  });
+  doc.saveAndClose();
+}
+
+function replaceInSlides_(id, vars) {
+  const pres = SlidesApp.openById(id);
+  Object.keys(vars).forEach(k => pres.replaceAllText(k, vars[k]));
+  pres.saveAndClose();
+}
+
+function replaceInSheet_(id, vars) {
+  const ss = SpreadsheetApp.openById(id);
+  Object.keys(vars).forEach(k => ss.createTextFinder(k).replaceAllWith(vars[k]));
+}
+
+function replaceInForm_(id, vars) {
+  const form = FormApp.openById(id);
+  let title = form.getTitle();
+  let desc = form.getDescription() || '';
+  Object.keys(vars).forEach(k => {
+    title = title.split(k).join(vars[k]);
+    desc = desc.split(k).join(vars[k]);
+  });
+  form.setTitle(title);
+  form.setDescription(desc);
+}
+
+// ---------------------------------------------------------------- drive helpers
+
+function ensureParentFolder_(cfg, date, semesterOverride) {
+  const root = DriveApp.getFolderById(cfg['Root Folder ID']);
+  const year = fmt_(date, 'yyyy');
+  // Default split: Jan-Jun = semester 1, Jul-Dec = semester 2. Use the "Semester (optional)" column to override.
+  const sem = semesterFor_(date, semesterOverride);
+  const yearFolder = getOrCreateFolder_(root, year);
+  // New name is "Sem n". An existing old-style "semester n" folder is reused (not renamed) so events don't end up split in two.
+  for (const old of ['semester ' + sem, 'Semester ' + sem]) {
+    if (!yearFolder.getFoldersByName('Sem ' + sem).hasNext() && yearFolder.getFoldersByName(old).hasNext()) {
+      return yearFolder.getFoldersByName(old).next();
+    }
+  }
+  return getOrCreateFolder_(yearFolder, 'Sem ' + sem);
+}
+
+function getOrCreateFolder_(parent, name) {
+  const it = parent.getFoldersByName(name);
+  return it.hasNext() ? it.next() : parent.createFolder(name);
+}
+
+function copyIfMissing_(folder, name, templateId) {
+  const it = folder.getFilesByName(name);
+  if (it.hasNext()) return it.next();
+  return retry_(() => DriveApp.getFileById(templateId).makeCopy(name, folder), 'copy ' + name, true);
+}
+
+function idFromUrl_(url) {
+  const m = String(url || '').match(/[-\w]{25,}/);
+  return m ? m[0] : null;
+}
+
+// ---------------------------------------------------------------- generic helpers
+
+function selectedEvent_() {
+  const ui = SpreadsheetApp.getUi();
+  const sheet = SpreadsheetApp.getActiveSheet();
+  if (sheet.getName() !== TAB.EVENTS) {
+    ui.alert('Go to the "' + TAB.EVENTS + '" tab and click a row first.');
+    return null;
+  }
+  const row = sheet.getActiveRange().getRow();
+  if (row < 2) { ui.alert('Click on an event row (not the header).'); return null; }
+  ensureEventColumns_(sheet);
+  const map = headerMap_(sheet);
+  const values = sheet.getRange(row, 1, 1, sheet.getLastColumn()).getValues()[0];
+  const ev = {};
+  Object.keys(map).forEach(h => { ev[h] = values[map[h] - 1]; });
+  return { sheet: sheet, row: row, map: map, ev: ev, cfg: getConfig_() };
+}
+
+function getConfig_() {
+  const sh = ss_().getSheetByName(TAB.CONFIG);
+  if (!sh) throw new Error('Config tab not found. Run Events > First-time setup.');
+  const cfg = {};
+  if (sh.getLastRow() > 1) {
+    sh.getRange(2, 1, sh.getLastRow() - 1, 2).getValues().forEach(r => { if (r[0]) cfg[String(r[0]).trim()] = String(r[1]).trim(); });
+  }
+  return cfg;
+}
+
+function requireConfig_(cfg, keys) {
+  const missing = keys.filter(k => !cfg[k]);
+  if (missing.length) throw new Error('Fill these in on the Config tab first: ' + missing.join(', '));
+}
+
+function headerMap_(sheet) {
+  const headers = sheet.getRange(1, 1, 1, Math.max(sheet.getLastColumn(), 1)).getValues()[0];
+  const map = {};
+  headers.forEach((h, i) => { if (h !== '') map[String(h).trim()] = i + 1; });
+  return map;
+}
+
+function set_(sheet, row, map, header, value) {
+  sheet.getRange(row, map[header]).setValue(value);
+}
+
+function fmt_(date, pattern) {
+  return Utilities.formatDate(date, Session.getScriptTimeZone(), pattern);
+}
+
+function addDays_(date, days) {
+  const y = Number(fmt_(date, 'yyyy')), m = Number(fmt_(date, 'M')) - 1, d = Number(fmt_(date, 'd'));
+  return new Date(y, m, d + days);
+}
+
+function startOfDay_(date) {
+  return addDays_(date, 0);
+}
+
+function parseIso_(s) {
+  const m = String(s).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null;
+}
+
+/** Accepts a Date (time-of-day cell) or text like "18:30" / "6:30 pm". Returns [h, m] or null. */
+function timeParts_(v) {
+  if (v === '' || v === null || v === undefined) return null;
+  if (v instanceof Date) return [Number(fmt_(v, 'H')), Number(fmt_(v, 'm'))];
+  const m = String(v).trim().toLowerCase().match(/^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/);
+  if (!m) return null;
+  let h = Number(m[1]);
+  const min = Number(m[2] || 0);
+  if (m[3] === 'pm' && h < 12) h += 12;
+  if (m[3] === 'am' && h === 12) h = 0;
+  return [h, min];
+}
+
+function timeRange_(ev) {
+  const s = timeParts_(ev['Start Time']);
+  if (!s) return '';
+  const e = timeParts_(ev['End Time']);
+  const f = p => { const h12 = p[0] % 12 === 0 ? 12 : p[0] % 12; return h12 + ':' + ('0' + p[1]).slice(-2) + (p[0] < 12 ? ' am' : ' pm'); };
+  return ', ' + f(s) + (e ? ' – ' + f(e) : '');
+}
+
+function cleanName_(name) {
+  return String(name).replace(/[\\/:*?"<>|]/g, '-').trim();
+}
+
+/** The spreadsheet this script belongs to. Cached so the web app (which has no "active" sheet) can find it too. */
+function ss_() {
+  const props = PropertiesService.getScriptProperties();
+  let ss = null;
+  try { ss = SpreadsheetApp.getActiveSpreadsheet(); } catch (e) { /* no active spreadsheet in this context */ }
+  if (ss) {
+    try { props.setProperty('SS_ID', ss.getId()); } catch (e) { /* ignore */ }
+    return ss;
+  }
+  const id = props.getProperty('SS_ID');
+  if (!id) throw new Error('Open the sheet and use the Events menu once so the script knows which spreadsheet to use.');
+  return SpreadsheetApp.openById(id);
+}
+
+/** Makes sure the Tasks tab has a Task ID column and every task row has a unique id. */
+function ensureTaskIds_(sh) {
+  let tmap = headerMap_(sh);
+  if (!tmap['Task ID']) {
+    sh.getRange(1, sh.getLastColumn() + 1).setValue('Task ID').setFontWeight('bold');
+    tmap = headerMap_(sh);
+  }
+  const maxR = sh.getMaxRows();
+  const ev = sh.getRange(1, tmap['Event ID'], maxR, 1).getValues();
+  const tid = sh.getRange(1, tmap['Task ID'], maxR, 1).getValues();
+  let changed = false;
+  for (let i = 1; i < maxR; i++) {
+    if (ev[i][0] !== '' && tid[i][0] === '') { tid[i][0] = Utilities.getUuid(); changed = true; }
+  }
+  if (changed) sh.getRange(1, tmap['Task ID'], maxR, 1).setValues(tid);
+}
+
+/** Last row that has something in the given column (unlike getLastRow, ignores pre-filled checkboxes elsewhere). */
+function lastDataRow_(sh, col) {
+  const vals = sh.getRange(1, col, sh.getMaxRows(), 1).getValues();
+  let last = 1;
+  vals.forEach((r, i) => { if (r[0] !== '') last = i + 1; });
+  return last;
+}
+
+function colLetter_(n) {
+  return String.fromCharCode(64 + n);
+}
+
+/** Writes a value as plain text (stops Sheets turning "6:00 PM" into a time value). */
+function setText_(sheet, row, map, header, value) {
+  sheet.getRange(row, map[header]).setNumberFormat('@').setValue(String(value === undefined || value === null ? '' : value));
+}
+
+/** Adds any Events columns introduced by newer versions of the script; the Applied* columns are hidden plain-text. */
+function ensureEventColumns_(sheet) {
+  let map = headerMap_(sheet);
+  if (map['Event Officers'] && !map['Event Officers Discord IDs']) { // header was renamed in a newer version
+    sheet.getRange(1, map['Event Officers']).setValue('Event Officers Discord IDs');
+    map = headerMap_(sheet);
+  }
+  let added = false;
+  EVENT_HEADERS.forEach(h => {
+    if (map[h]) return;
+    const col = Math.max(sheet.getLastColumn(), 1) + 1;
+    sheet.getRange(1, col).setValue(h).setFontWeight('bold');
+    if (h === 'Event Officers Discord IDs') {
+      sheet.getRange(2, col, Math.max(sheet.getMaxRows() - 1, 1), 1).setNumberFormat('@');
+    }
+    if (APPLIED_HEADERS.indexOf(h) >= 0) {
+      sheet.getRange(2, col, Math.max(sheet.getMaxRows() - 1, 1), 1).setNumberFormat('@');
+      sheet.hideColumns(col);
+    }
+    map = headerMap_(sheet);
+    added = true;
+  });
+  return added;
+}
+
+const COLOUR_NAMES = ['PALE_BLUE', 'PALE_GREEN', 'MAUVE', 'PALE_RED', 'YELLOW', 'ORANGE', 'CYAN', 'GRAY', 'BLUE', 'GREEN', 'RED'];
+
+const TEMPLATE_CAL_DEFAULTS = {
+  'confirm date and venue': ['[CONFIRM] {{EVENT_NAME}}', 'GRAY'],
+  'advertising design done': ['[DESIGN] {{EVENT_NAME}}', 'BLUE'],
+  'catering order submitted': ['[CATERING] {{EVENT_NAME}}', 'ORANGE'],
+  'social media post live': ['[POST] {{EVENT_NAME}}', 'GREEN'],
+  'run sheet finalised': ['[RUN SHEET] {{EVENT_NAME}}', 'MAUVE'],
+  'slides complete': ['[SLIDES] {{EVENT_NAME}}', 'PALE_BLUE'],
+  'send feedback form': ['[FEEDBACK] {{EVENT_NAME}}', 'YELLOW'],
+};
+
+function isColourName_(x) {
+  return COLOUR_NAMES.indexOf(String(x || '').trim().toUpperCase().replace(/[ -]/g, '_')) >= 0;
+}
+
+/** If a colour name has ended up in the title cell (or vice versa), put them back the right way round. */
+function normaliseTitleColour_(title, colour) {
+  title = String(title === undefined || title === null ? '' : title);
+  colour = String(colour === undefined || colour === null ? '' : colour);
+  if (isColourName_(title) && !isColourName_(colour)) {
+    const t = colour; colour = title; title = isColourName_(t) ? '' : t; // swapped (or title was lost)
+  }
+  return [title, colour];
+}
+
+/** Adds any missing header columns to the right of the existing ones and returns the header map. */
+function ensureColumns_(sheet, headers) {
+  let map = headerMap_(sheet);
+  headers.forEach(h => {
+    if (map[h]) return;
+    sheet.getRange(1, Math.max(sheet.getLastColumn(), 1) + 1).setValue(h).setFontWeight('bold');
+    map = headerMap_(sheet);
+  });
+  return map;
+}
+
+/** Fills blank Calendar Title / Colour cells in the template with sensible defaults. */
+function fillTemplateCalendarDefaults_(sheet) {
+  const map = headerMap_(sheet);
+  if (sheet.getLastRow() < 2) return;
+  const range = sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn());
+  const rows = range.getValues();
+  let changed = false;
+  rows.forEach(r => {
+    const task = String(r[map['Task'] - 1]).trim();
+    if (!task) return;
+    const d = TEMPLATE_CAL_DEFAULTS[task.toLowerCase()];
+    const n = normaliseTitleColour_(r[map['Calendar Title'] - 1], r[map['Colour'] - 1]);
+    if (n[0] !== String(r[map['Calendar Title'] - 1]) || n[1] !== String(r[map['Colour'] - 1])) {
+      r[map['Calendar Title'] - 1] = n[0]; r[map['Colour'] - 1] = n[1]; changed = true; // repair swapped cells
+    }
+    if (r[map['Calendar Title'] - 1] === '') { r[map['Calendar Title'] - 1] = d ? d[0] : '[' + task.toUpperCase() + '] {{EVENT_NAME}}'; changed = true; }
+    if (r[map['Colour'] - 1] === '' && d) { r[map['Colour'] - 1] = d[1]; changed = true; }
+  });
+  if (changed) range.setValues(rows);
+}
+
+/** "[POST] {{EVENT_NAME}}" or "[POST] <event name>" -> "[POST] Welcome Night" */
+function fillTitle_(raw, eventName) {
+  return String(raw).replace(/\{\{EVENT_NAME\}\}|<event name>/gi, () => eventName);
+}
+
+function calColor_(name) {
+  if (!name) return null;
+  return CalendarApp.EventColor[String(name).trim().toUpperCase().replace(/[ -]/g, '_')] || null;
+}
+
+function taskCalendar_(cfg) {
+  const id = cfg['Task Calendar ID'] || cfg['Club Calendar ID'];
+  if (!id) return null;
+  const cal = CalendarApp.getCalendarById(id);
+  if (!cal) throw new Error('Cannot open the task calendar - check Task Calendar ID / Club Calendar ID in Config.');
+  return cal;
+}
+
+function taskCalendarEventIds_() {
+  const out = {};
+  const sh = ss_().getSheetByName(TAB.TASKS);
+  if (!sh) return out;
+  const map = headerMap_(sh);
+  if (!map['Calendar Event ID']) return out;
+  sh.getRange(1, map['Calendar Event ID'], sh.getMaxRows(), 1).getValues().forEach(r => { if (r[0]) out[r[0]] = true; });
+  return out;
+}
+
+function taskCalDescription_(cfg, taskName, owner, eventName, folderUrl, taskId) {
+  // Google Calendar shows <a>, <b> and <br> in descriptions, so the links read as short clickable text
+  const lines = ['<b>' + esc_(taskName) + ' - ' + esc_(eventName) + '</b>'];
+  if (owner) lines.push('Owner: ' + esc_(owner));
+  const links = [];
+  const base = webAppBase_(cfg);
+  if (base && taskId) links.push('<a href="' + esc_(base + (base.indexOf('?') >= 0 ? '&' : '?') + 't=' + taskId) + '">✅ Mark done</a>');
+  if (folderUrl) links.push('<a href="' + esc_(folderUrl) + '">📁 Event folder</a>');
+  if (links.length) lines.push(links.join(' &nbsp;|&nbsp; '));
+  return lines.join('<br>');
+}
+
+/**
+ * Creates or updates one all-day calendar entry per task of the event (title, colour, date, description),
+ * then re-reads each to confirm. Returns { created, updated, problems[] } or null if no calendar is configured.
+ */
+function syncTaskCalendar_(cfg, eventId, eventName, folderUrl) {
+  const cal = taskCalendar_(cfg);
+  if (!cal) return null;
+  const sh = ss_().getSheetByName(TAB.TASKS);
+  ensureColumns_(sh, TASK_HEADERS);
+  ensureTaskIds_(sh);
+  const tmap = headerMap_(sh);
+  const out = { created: 0, updated: 0, problems: [] };
+  const last = lastDataRow_(sh, tmap['Event ID']);
+  if (last < 2) return out;
+
+  // template lookup, for tasks created before calendar titles existed
+  const tpl = {};
+  const tsh = ss_().getSheetByName(TAB.TEMPLATE);
+  if (tsh && tsh.getLastRow() > 1) {
+    const m = headerMap_(tsh);
+    tsh.getRange(2, 1, tsh.getLastRow() - 1, tsh.getLastColumn()).getValues().forEach(r => {
+      const n = normaliseTitleColour_(m['Calendar Title'] ? r[m['Calendar Title'] - 1] : '', m['Colour'] ? r[m['Colour'] - 1] : '');
+      tpl[String(r[m['Task'] - 1]).trim().toLowerCase()] = { title: n[0], colour: n[1] };
+    });
+  }
+
+  const rows = sh.getRange(2, 1, last - 1, sh.getLastColumn()).getValues();
+  rows.forEach((r, i) => {
+    if (r[tmap['Event ID'] - 1] !== eventId) return;
+    const rowNum = i + 2;
+    const taskName = String(r[tmap['Task'] - 1]);
+    const due = r[tmap['Due Date'] - 1];
+    if (!(due instanceof Date)) return;
+
+    let fixed = normaliseTitleColour_(r[tmap['Calendar Title'] - 1], r[tmap['Colour'] - 1]);
+    let rawTitle = fixed[0];
+    let colour = fixed[1];
+    const wasSwapped = String(r[tmap['Calendar Title'] - 1] || '') !== rawTitle;
+    if (wasSwapped && rawTitle) {
+      sh.getRange(rowNum, tmap['Calendar Title']).setValue(rawTitle);
+      sh.getRange(rowNum, tmap['Colour']).setValue(colour);
+    }
+    if (!rawTitle) {
+      const t = tpl[taskName.trim().toLowerCase()];
+      rawTitle = (t && t.title) || (taskName + ' - {{EVENT_NAME}}');
+      if (!colour && t) colour = t.colour;
+      sh.getRange(rowNum, tmap['Calendar Title']).setValue(rawTitle);
+      sh.getRange(rowNum, tmap['Colour']).setValue(colour);
+    }
+    const title = fillTitle_(rawTitle, eventName);
+    const desc = taskCalDescription_(cfg, taskName, r[tmap['Owner'] - 1], eventName, folderUrl, r[tmap['Task ID'] - 1]);
+
+    try {
+      let ce = null;
+      const calId = r[tmap['Calendar Event ID'] - 1];
+      if (calId) { try { ce = cal.getEventById(calId); } catch (e) { ce = null; } }
+      if (ce) {
+        retry_(() => { ce.setTitle(title); ce.setAllDayDate(due); ce.setDescription(desc); }, 'task calendar: ' + taskName);
+        out.updated++;
+      } else {
+        ce = retry_(() => cal.createAllDayEvent(title, due, { description: desc }), 'task calendar: ' + taskName, true);
+        sh.getRange(rowNum, tmap['Calendar Event ID']).setValue(ce.getId());
+        out.created++;
+      }
+      const color = calColor_(colour);
+      if (color) retry_(() => ce.setColor(color), 'task calendar colour');
+      else if (colour) out.problems.push(taskName + ': unknown colour "' + colour + '"');
+
+      const back = retry_(() => cal.getEventById(ce.getId()), 'task calendar check');
+      if (!back || back.getTitle() !== title || fmt_(back.getAllDayStartDate(), 'yyyy-MM-dd') !== fmt_(due, 'yyyy-MM-dd')) {
+        out.problems.push(taskName + ': could not confirm the calendar entry');
+      }
+    } catch (e) {
+      out.problems.push(taskName + ': ' + e.message);
+    }
+  });
+  return out;
+}
+
+/** The web app URL from Config, tidied: no query string, and always ending in /exec (a link without it gives a 404). */
+function webAppBase_(cfg) {
+  let u = String(cfg['Web App URL'] || '').trim();
+  if (!u) return '';
+  u = u.split('?')[0].replace(/\/+$/, '');
+  if (!/\/(exec|dev)$/.test(u)) u += '/exec';
+  return u;
+}
+
+/** Email of the signed-in visitor, or '' (Google only reveals it for accounts in the same Workspace domain as the owner). */
+function signedInEmail_() {
+  try { return String(Session.getActiveUser().getEmail() || ''); } catch (e) { return ''; }
+}
+
+/** "alex.smith@club.org" -> "Alex Smith" */
+function nameFromEmail_(email) {
+  const local = String(email).split('@')[0].replace(/[0-9]+/g, '');
+  const words = local.split(/[._\-+]+/).filter(Boolean);
+  return words.map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ').slice(0, 40);
+}
+
+/** Pulls Discord IDs (numbers of 15-25 digits) out of a comma-separated cell. Anything else is ignored. */
+function idsFrom_(cell) {
+  const found = String(cell === undefined || cell === null ? '' : cell).match(/\d{15,25}/g) || [];
+  return found.filter((v, i, a) => a.indexOf(v) === i);
+}
+
+/** Event officers' Discord user IDs from the selected event row (max 10 so messages stay under Discord's size limit). */
+function officerIds_(ev) {
+  return idsFrom_(ev['Event Officers Discord IDs']).slice(0, 10);
+}
+
+/** Posts into an event's thread and @mentions its officers on the last line. */
+function postEventMessage_(cfg, threadId, officers, content, mentions) {
+  officers = officers || [];
+  const users = ((mentions && mentions.users) || []).concat(officers).filter((v, i, a) => a.indexOf(v) === i);
+  const text = officers.length ? content + '\n:busts_in_silhouette: ' + officers.map(u => '<@' + u + '>').join(' ') : content;
+  postToThread_(cfg, threadId, text, { users: users, roles: (mentions && mentions.roles) || [] });
+}
+
+/** Thread id and officer IDs for an event, looked up in the Events tab. */
+function eventDiscordInfo_(eventId) {
+  const sh = ss_().getSheetByName(TAB.EVENTS);
+  ensureEventColumns_(sh);
+  const map = headerMap_(sh);
+  if (sh.getLastRow() < 2) return { thread: '', officers: [] };
+  const rows = sh.getRange(2, 1, sh.getLastRow() - 1, sh.getLastColumn()).getValues();
+  for (let i = 0; i < rows.length; i++) {
+    if (rows[i][map['Event ID'] - 1] === eventId) {
+      return { thread: rows[i][map['Thread ID'] - 1], officers: idsFrom_(rows[i][map['Event Officers Discord IDs'] - 1]).slice(0, 10) };
+    }
+  }
+  return { thread: '', officers: [] };
+}
+
+/** Puts the officers column immediately right of "Venue" (run from First-time setup only, so a column you later drag elsewhere stays where you put it). */
+function placeOfficersColumn_(sheet) {
+  const map = headerMap_(sheet);
+  const oc = map['Event Officers Discord IDs'], vc = map['Venue'];
+  if (!oc || !vc || oc === vc + 1) return;
+  sheet.moveColumns(sheet.getRange(1, oc, sheet.getMaxRows(), 1), vc + 1);
+}
+
+/** Deletes retired columns by header name (data in them is lost). */
+function dropColumns_(sheet, names) {
+  names.forEach(n => {
+    const c = headerMap_(sheet)[n];
+    if (c) sheet.deleteColumn(c);
+  });
+}
+
+/** '1' or '2'. Jan-Jun = 1, Jul-Dec = 2, unless the row has a Semester override. */
+function semesterFor_(date, override) {
+  return override ? String(override).trim() : (Number(fmt_(date, 'M')) <= 6 ? '1' : '2');
+}
+
+/** Config labels of the forum tags an event should get, e.g. ['Semester 1', '2027']. */
+function tagLabelsFor_(ev) {
+  return ['Semester ' + semesterFor_(ev['Date'], ev['Semester (optional)']), fmt_(ev['Date'], 'yyyy')];
+}
+
+/** Adds blank "Tag: ..." rows to Config (if not there already) so the user only has to paste the ID. */
+function addConfigTagRows_(labels) {
+  const sh = ss_().getSheetByName(TAB.CONFIG);
+  const have = sh.getRange(1, 1, Math.max(sh.getLastRow(), 1), 1).getValues().map(r => String(r[0]).trim());
+  labels.forEach(l => {
+    const key = 'Tag: ' + l;
+    if (have.indexOf(key) >= 0) return;
+    sh.appendRow([key, '', 'Discord forum tag ID. Create a tag named "' + l + '" in the forum channel, then paste its ID here.']);
+    sh.getRange(sh.getLastRow(), 2).setNumberFormat('@');
+  });
+}

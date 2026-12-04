@@ -1,0 +1,9 @@
+{
+  "name": "club-event-manager",
+  "private": true,
+  "description": "Google Apps Script (bound to a Google Sheet) for club event admin. Code.gs is pasted into the Apps Script editor; Node is only used for local tests.",
+  "scripts": {
+    "check": "node -e \"require('vm').createScript(require('fs').readFileSync('Code.gs','utf8'),{filename:'Code.gs'})\" && echo 'Code.gs syntax OK'",
+    "test": "npm run check && TZ=Australia/Adelaide node --test test/*.test.js"
+  }
+}
