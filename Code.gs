@@ -34,9 +34,10 @@ const EVENT_HEADERS = [
   'Event Name', 'Date', 'Start Time', 'End Time', 'Tentative Bookings', 'Venue', 'Event Officers Discord IDs',
   'Type', 'Sponsor', 'Collaborators', 'Notes / Comments',
   'Semester (optional)', 'Public Description', '<- Manual', 'Status', 'Auto ->',
-  'Folder', 'Event Details', 'Slides', 'Catering Order', 'Feedback Form', 'Discord Thread',
+  'Open Tasks', 'Folder', 'Event Details', 'Slides', 'Catering Order', 'Feedback Form', 'Discord Thread',
   'Event ID', 'Thread ID', 'Calendar Event ID', 'Discord Event ID',
   'Applied Date', 'Applied Start', 'Applied End', 'Applied Venue', 'Applied Officers', 'Update Progress', 'Applied Discord Event',
+  'Applied Post',
 ];
 // Blank = not created yet. The script sets "Created"; the rest are chosen by hand. Done, Cancelled and Archived stop reminders.
 const STATUS_VALUES = ['Created', 'Done', 'Cancelled', 'Archived'];
@@ -87,6 +88,7 @@ const HEADER_NOTES = {
   "<- Manual": "Divider. The columns to the left are yours to fill in.",
   "Auto ->": "Divider. The columns to the right are filled in by the script - leave them alone.",
   "Public Description": "Optional. Shown as the description of the event on the PUBLIC Discord server (up to 1000 characters). Write it for the public - never put internal links here. Changes are sent at the next 8am run, or use Events > Sync Discord events now / Update selected event.",
+  "Open Tasks": "Filled in by the script: how many of the event's tasks are still to do, e.g. \"4 open, 1 overdue\" (light red when anything is overdue, light green when all done). Refreshed at 8am, on Mark done, on Update event and by Events > Refresh task status now.",
   "Folder": "Filled in by the script: link to the event's Drive folder.",
   "Event Details": "Filled in by the script: link to the Event Details doc (its Timeline tab lists every task). Blank if Config has no Event Details Template ID.",
   "Slides": "Filled in by the script: link to the event's Slides. Blank if Config has no Slides Template ID.",
@@ -103,7 +105,8 @@ const HEADER_NOTES = {
   "Applied Venue": "Hidden. Remembers the exact text written into the documents so Update can swap it reliably. Don't edit.",
   "Applied Officers": "Hidden. Remembers the officers last announced in Discord, so Update can say who was added or removed. Don't edit.",
   "Update Progress": "Hidden. If an Update only half-finished, this remembers which steps already worked so running Update again doesn't repeat them. Cleared when an Update finishes cleanly. Don't edit.",
-  "Applied Discord Event": "Hidden. Remembers what was last sent to the public Discord event, so it is only edited when something changed. Don't edit."
+  "Applied Discord Event": "Hidden. Remembers what was last sent to the public Discord event, so it is only edited when something changed. Don't edit.",
+  "Applied Post": "Hidden. Fingerprint of the forum post's first message as last sent, so the timeline is only re-edited when something changed. Don't edit."
  },
  "Tasks": {
   "Event ID": "Which event the task belongs to. Don't edit.",
@@ -144,7 +147,7 @@ const HEADER_NOTES = {
   "Club": "Who runs it (optional)."
  }
 };
-const APPLIED_HEADERS = ['Applied Date', 'Applied Start', 'Applied End', 'Applied Venue', 'Applied Officers', 'Update Progress', 'Applied Discord Event'];
+const APPLIED_HEADERS = ['Applied Date', 'Applied Start', 'Applied End', 'Applied Venue', 'Applied Officers', 'Update Progress', 'Applied Discord Event', 'Applied Post'];
 const LOG_HEADERS = ['Time', 'Who', 'Action', 'Event', 'Step', 'Result', 'Detail'];
 const TASK_HEADERS = ['Event ID', 'Event Name', 'Task', 'Owner', 'Due Date', 'Offset Days', 'Done', 'Task ID', 'Calendar Title', 'Colour', 'Calendar Event ID', 'Done By', 'Done At', 'Done By Email', 'Discord Users', 'Discord Roles'];
 const TEMPLATE_HEADERS = ['Task', 'Offset Days', 'Owner', 'Calendar Title', 'Colour', 'Discord Users', 'Discord Roles'];
@@ -171,7 +174,7 @@ const CONFIG_GROUPS = [
     ['Task Calendar ID', '', 'Optional. Calendar that gets one all-day entry per task (recommended: a separate calendar, e.g. "Club Tasks"). Blank = use the Club Calendar (both blank = no task entries).'],
     ['Clash Calendar IDs', '', 'Optional. Comma-separated IDs of calendars to check for clashes (your club + other clubs + uni). You must be subscribed to them. Blank = only the Known External Events tab and other rows are checked.'],
     ['Post Ping Role IDs', '', 'Optional. Discord role IDs to @mention in each new event\'s forum post, separated by commas (Server Settings > Roles > right-click > Copy Role ID). They are pinged once, when the post is made; later edits to the post do not ping again. Blank = no roles pinged.'],
-    ['Web App URL', '', 'Optional. URL of the deployed web app (Deploy > New deployment > Web app). Adds a "Mark done" link to each Discord reminder. Blank = no Mark done links.'],
+    ['Web App URL', '', 'Optional. URL of the deployed web app (Deploy > New deployment > Web app). Adds a "Mark done" link to each Discord reminder and to each task in the timeline of each event forum post. Blank = no Mark done links.'],
     ['Semester Start Months', '1,7', 'Optional (default 1,7). Months your semesters start, comma-separated (1 = January). 1,7 = Jan-Jun is semester 1 and Jul-Dec is semester 2; 2,7 or trimesters 2,6,10 also work. Months before the first start count as the last semester. Type none for no Sem folders and no semester tags (event folders go straight into the year folder). Decides the Sem folder and the Discord semester tag; the Semester column on Events overrides it per event.'],
     ['Tag: Semester 1', '', 'Optional. Discord forum tag ID for events in semester 1. Create the tag in the forum channel first, then paste its ID here. Tags are applied when an event\'s post is created and cannot be changed afterwards by the script.'],
     ['Tag: Semester 2', '', 'Optional. Discord forum tag ID applied to posts for events in semester 2.'],
@@ -205,6 +208,7 @@ function onOpen() {
     .addItem('Re-sync task calendar for selected event', 'resyncTaskCalendar')
     .addSeparator()
     .addItem('Send reminders now', 'sendDueReminders')
+    .addItem('Refresh task status now', 'refreshTaskStatusNow')
     .addItem('Install daily reminders (8am)', 'installDailyReminders')
     .addItem('Create / refresh Tasks post in Discord', 'createOrRefreshTasksPost')
     .addItem('Create / refresh public events list', 'createOrRefreshPublicEvents')
@@ -312,7 +316,7 @@ function setupSheets() {
   );
 }
 
-const HELP_VERSION = '2026-12-04p';
+const HELP_VERSION = '2026-12-04r';
 const HELP_LINES = [
  [
   "Club Event Manager - how to use this sheet",
@@ -407,7 +411,7 @@ const HELP_LINES = [
   "p"
  ],
  [
-  "- A post in your Discord forum channel with the semester and year tags, links, the date and venue, the officers, the roles in Config > Post Ping Role IDs (pinged once, when the post is made) and the timeline.",
+  "- A post in your Discord forum channel with the semester and year tags, links, the date and venue, the officers, the roles in Config > Post Ping Role IDs (pinged once, when the post is made) and the timeline: a progress count (e.g. 3/7 done) and each task as ✅ done (struck through), ⚠️ overdue or ⬜ open, open tasks with a Mark done link if Config > Web App URL is set. The timeline is kept current at 8am, right after a Mark done link is used, on Update event and by Events > Refresh task status now (only edited when something changed; an archived thread is skipped until someone posts in it). The Open Tasks column on the Events tab shows the same count.",
   "p"
  ],
  [
@@ -575,7 +579,11 @@ const HELP_LINES = [
   "p"
  ],
  [
-  "- Install daily reminders (8am): turn on the daily reminders (this also refreshes the Tasks post, the public events list and the public Discord events).",
+  "- Refresh task status now: update the Open Tasks column and the timeline in each event's forum post (e.g. after ticking Done on the Tasks tab). Covers Created events until all their tasks are done and the last was due a week ago.",
+  "p"
+ ],
+ [
+  "- Install daily reminders (8am): turn on the daily reminders (this also refreshes the Tasks post, the public events list, the public Discord events, the Open Tasks column and the forum post timelines).",
   "p"
  ],
  [
@@ -607,7 +615,7 @@ const HELP_LINES = [
   "h2"
  ],
  [
-  "- Events: one row per event. Everything left of the green \"<- Manual\" column is yours: Event Name, Date, Start Time, End Time, Venue, Event Officers Discord IDs, optionally Semester and Public Description, plus Tentative Bookings, Type, Sponsor, Collaborators and Notes / Comments (for the committee only - not used by the script). Status is a dropdown. Everything right of \"Auto ->\" is filled in by the script - leave the ID columns alone. The hidden \"Applied …\" columns are the script's memory of what it last set up; don't edit them. Empty rows start with Venue TBD and Sponsors TBD.",
+  "- Events: one row per event. Everything left of the green \"<- Manual\" column is yours: Event Name, Date, Start Time, End Time, Venue, Event Officers Discord IDs, optionally Semester and Public Description, plus Tentative Bookings, Type, Sponsor, Collaborators and Notes / Comments (for the committee only - not used by the script). Status is a dropdown. Everything right of \"Auto ->\" is filled in by the script (Open Tasks gives a one-glance count of each event's tasks still to do) - leave the ID columns alone. The hidden \"Applied …\" columns are the script's memory of what it last set up; don't edit them. Empty rows start with Venue TBD and Sponsors TBD.",
   "p"
  ],
  [
@@ -993,8 +1001,10 @@ function createSelectedEvent() {
           folder: folder.getUrl(), details: fileUrl('Event Details'), slides: fileUrl('Slides'),
           form: fileUrl('Feedback Form'), catering: fileUrl('Catering Order'),
         };
-        const threadId = createDiscordPost_(cfg, ev, name, links, timeline, appliedTags);
+        const postTimeline = eventTimeline_(folder.getId());
+        const threadId = createDiscordPost_(cfg, ev, name, links, postTimeline, appliedTags);
         set_(sheet, row, map, 'Thread ID', threadId);
+        setText_(sheet, row, map, 'Applied Post', postFingerprint_(postContent_(cfg, ev, name, links, postTimeline)));
         if (cfg['Discord Server ID']) {
           set_(sheet, row, map, 'Discord Thread', discordThreadLink_(cfg, threadId));
         }
@@ -1005,6 +1015,7 @@ function createSelectedEvent() {
 
     set_(sheet, row, map, 'Status', 'Created');
     ev['Status'] = 'Created';
+    writeOpenTasks_(sheet, row, map, taskCounts_(eventTimeline_(folder.getId())));
 
     // public Discord event (only if the event is already within Config > Discord Events Days Ahead; otherwise the 8am job makes it)
     if (discordEventsOn_(cfg)) {
@@ -1188,11 +1199,12 @@ function updateSelectedEvent() {
           const due = addDays_(ev['Date'], offset);
           tasksSheet.getRange(i + 2, tmap['Due Date']).setValue(due);
           tasksSheet.getRange(i + 2, tmap['Event Name']).setValue(name);
-          timeline.push({ task: r[tmap['Task'] - 1], owner: r[tmap['Owner'] - 1], due: due, offset: offset });
+          timeline.push({ task: r[tmap['Task'] - 1], owner: r[tmap['Owner'] - 1], due: due, offset: offset, taskId: r[tmap['Task ID'] - 1], done: r[tmap['Done'] - 1] === true });
           n++;
         });
       }
       timeline.sort((a, b) => a.due - b.due);
+      writeOpenTasks_(sheet, row, map, taskCounts_(timeline));
       return '✓ Tasks: ' + n + ' due dates recalculated';
     }, { always: true });
     step('Task calendar', () => {
@@ -1238,6 +1250,9 @@ function updateSelectedEvent() {
         const threadId = createDiscordPost_(cfg, ev, name, linksFromEvent_(ev), timeline, newPostTags);
         set_(sheet, row, map, 'Thread ID', threadId);
         ev['Thread ID'] = threadId;
+        const fp = postFingerprint_(postContent_(cfg, ev, name, linksFromEvent_(ev), timeline));
+        setText_(sheet, row, map, 'Applied Post', fp);
+        ev['Applied Post'] = fp;
         const link = discordThreadLink_(cfg, threadId);
         if (link) { set_(sheet, row, map, 'Discord Thread', link); ev['Discord Thread'] = link; }
         postMadeNow = true;
@@ -1264,7 +1279,13 @@ function updateSelectedEvent() {
         postEventMessage_(cfg, ev['Thread ID'], officersNow,
           ':pencil2: **Event updated**\n' + notes.join('\n') + (dateChanged ? '\nTask due dates have been updated.' : ''));
         let out = '✓ Discord: update posted';
-        try { editDiscordPost_(cfg, ev, name, timeline); out += ', first message edited'; }
+        try {
+          const content = editDiscordPost_(cfg, ev, name, timeline);
+          const fp = postFingerprint_(content);
+          setText_(sheet, row, map, 'Applied Post', fp);
+          ev['Applied Post'] = fp;
+          out += ', first message edited';
+        }
         catch (e) { out += ' (could not edit the first message: ' + e.message + ')'; }
         return out;
       });
@@ -1608,6 +1629,8 @@ function sendDueReminders() {
     const cfg = getConfig_();
     if (discordEventsOn_(cfg)) syncDiscordEvents_(cfg);
   } catch (e) { log_('discord events', '', '', 'FAILED', e.message); }
+  try { refreshTaskStatus_(getConfig_()); }       // Open Tasks column + forum post timelines (ticks made on the Tasks tab, newly overdue tasks)
+  catch (e) { log_('task status', '', '', 'FAILED', e.message); }
   flushLog_();
   if (err) throw err;
 }
@@ -2333,6 +2356,13 @@ function markTaskDone(taskId, who) {
         postEventMessage_(cfg, info.thread, info.officers, ':white_check_mark: **' + v[m['Task'] - 1] + '** marked done by **' + name + '**.');
       }
     } catch (err) { Logger.log('Discord confirm failed: ' + err); }
+    try {                                         // Open Tasks column and the forum post's timeline show the tick at once
+      const found2 = eventRowById_(v[m['Event ID'] - 1]);
+      if (found2) {
+        const out = refreshEventStatus_(getConfig_(), found2.sheet, found2.row, found2.map, found2.ev);
+        if (out.kind === 'failed' || out.kind === 'skipped') log_('task status', v[m['Event Name'] - 1], out.kind, out.kind === 'failed' ? 'FAILED' : 'skipped', out.line);
+      }
+    } catch (err) { Logger.log('Task status refresh failed: ' + err); }
     log_('mark done', v[m['Event Name'] - 1], v[m['Task'] - 1], 'ok', 'by ' + name);
     return 'Marked done ✓ - thanks, ' + name + '!';
   } finally {
@@ -2567,7 +2597,189 @@ function linksFromEvent_(ev) {
   };
 }
 
-function buildDiscordContent_(ev, name, links, timeline, roles) {
+/** The event's tasks from the Tasks tab (with Task ID and Done), soonest first - what the forum post's timeline shows. */
+function eventTimeline_(eventId) {
+  return tasksByEvent_()[eventId] || [];
+}
+
+/** Every task on the Tasks tab, grouped by Event ID, each group soonest first (one read of the tab). */
+function tasksByEvent_() {
+  const out = {};
+  const sh = ss_().getSheetByName(TAB.TASKS);
+  if (!sh) return out;
+  const tmap = headerMap_(sh);
+  if (!tmap['Event ID']) return out;
+  const last = lastDataRow_(sh, tmap['Event ID']);
+  if (last < 2) return out;
+  sh.getRange(2, 1, last - 1, sh.getLastColumn()).getValues().forEach(r => {
+    const id = r[tmap['Event ID'] - 1];
+    if (!id) return;
+    (out[id] = out[id] || []).push({
+      task: r[tmap['Task'] - 1], owner: r[tmap['Owner'] - 1], due: r[tmap['Due Date'] - 1],
+      offset: Number(r[tmap['Offset Days'] - 1]), taskId: tmap['Task ID'] ? r[tmap['Task ID'] - 1] : '', done: r[tmap['Done'] - 1] === true,
+    });
+  });
+  Object.keys(out).forEach(id => out[id].sort((a, b) => a.due - b.due));
+  return out;
+}
+
+/** { total, done, open, overdue, lastDue } for a timeline. Overdue = not done and due before today (due today is still open). */
+function taskCounts_(timeline, today) {
+  today = today || startOfDay_(new Date());
+  const c = { total: timeline.length, done: 0, open: 0, overdue: 0, lastDue: null };
+  timeline.forEach(t => {
+    const due = t.due instanceof Date ? t.due : null;
+    if (t.done) c.done++;
+    else { c.open++; if (due && due < today) c.overdue++; }
+    if (due && (!c.lastDue || due > c.lastDue)) c.lastDue = due;
+  });
+  return c;
+}
+
+/** Text for the Events tab "Open Tasks" column: "4 open, 1 overdue" / "4 open" / "All done ✓" / '' (no tasks). */
+function openTasksText_(c) {
+  if (!c.total) return '';
+  if (!c.open) return 'All done ✓';
+  return c.open + ' open' + (c.overdue ? ', ' + c.overdue + ' overdue' : '');
+}
+
+const OPEN_TASKS_COLOURS = { overdue: '#f4cccc', done: '#d9ead3' };
+
+/** Writes the Open Tasks cell (light red when anything is overdue, light green when all done), only when it changed. */
+function writeOpenTasks_(sheet, row, map, c) {
+  if (!map['Open Tasks']) return;
+  const text = openTasksText_(c);
+  const cell = sheet.getRange(row, map['Open Tasks']);
+  if (String(cell.getValue()) === text) return;
+  cell.setValue(text).setBackground(c.overdue ? OPEN_TASKS_COLOURS.overdue : c.total && !c.open ? OPEN_TASKS_COLOURS.done : null);
+}
+
+/** Short fingerprint of the forum post's first message, kept in the hidden "Applied Post" column. */
+function postFingerprint_(content) {
+  return Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, content, Utilities.Charset.UTF_8));
+}
+
+/** The forum post's first message as it should be now. */
+function postContent_(cfg, ev, name, links, timeline) {
+  return buildDiscordContent_(ev, name, links, timeline, postPingRoles_(cfg), webAppBase_(cfg));
+}
+
+/**
+ * Brings one event up to date: its Open Tasks cell, and the timeline in the first message of its forum post (edited only
+ * when the content differs from the "Applied Post" fingerprint). Never throws. Returns { kind, line } where kind is
+ * none / updated / unchanged / skipped (thread archived) / failed.
+ */
+function refreshEventStatus_(cfg, sheet, row, map, ev, timeline) {
+  try {
+    timeline = timeline || eventTimeline_(ev['Event ID']);
+    const c = taskCounts_(timeline);
+    writeOpenTasks_(sheet, row, map, c);
+    if (!cfg['Discord Webhook URL'] || !ev['Thread ID']) return { kind: 'none', line: '' };
+    const name = cleanName_(ev['Event Name']);
+    const content = postContent_(cfg, ev, name, linksFromEvent_(ev), timeline);
+    const fp = postFingerprint_(content);
+    if (String(ev['Applied Post'] || '') === fp) return { kind: 'unchanged', line: '↷ Discord post: already up to date' };
+    try { editDiscordPost_(cfg, ev, name, timeline, content); }
+    catch (e) {
+      // Discord refuses edits in an archived thread; the next run tries again (the fingerprint is not stored)
+      if (e.discordCode === 50083) return { kind: 'skipped', line: '↷ Discord post: thread is archived, not edited' };
+      throw e;
+    }
+    setText_(sheet, row, map, 'Applied Post', fp);
+    ev['Applied Post'] = fp;
+    return { kind: 'updated', line: '✓ Discord post: timeline updated (' + c.done + '/' + c.total + ' done)' };
+  } catch (e) {
+    return { kind: 'failed', line: '⚠ Task status: ' + e.message };
+  }
+}
+
+/**
+ * Refreshes Open Tasks and the forum post timeline of every Created event that still matters: until all its tasks are done
+ * and the last one was due 7+ days ago. Stops starting new events when the time budget runs out.
+ */
+function refreshTaskStatus_(cfg) {
+  const counts = { updated: 0, unchanged: 0, skipped: 0, failed: 0, left: 0 };
+  const lines = [];
+  const sh = ss_().getSheetByName(TAB.EVENTS);
+  if (!sh) return { counts: counts, lines: lines };
+  ensureEventColumns_(sh);
+  const map = headerMap_(sh);
+  const last = lastDataRow_(sh, map['Event ID']);
+  if (last < 2) return { counts: counts, lines: lines };
+  const tasks = tasksByEvent_();
+  const today = startOfDay_(new Date());
+  const cutoff = addDays_(today, -7);
+  sh.getRange(2, 1, last - 1, sh.getLastColumn()).getValues().forEach((r, i) => {
+    const ev = {};
+    Object.keys(map).forEach(h => { ev[h] = r[map[h] - 1]; });
+    if (ev['Status'] !== 'Created' || !ev['Event ID']) return;
+    const timeline = tasks[ev['Event ID']] || [];
+    const c = taskCounts_(timeline, today);
+    if (c.total && !c.open && c.lastDue && c.lastDue <= cutoff) return;   // finished long ago: leave the old thread alone
+    if (tooLate_()) { counts.left++; return; }
+    const out = refreshEventStatus_(cfg, sh, i + 2, map, ev, timeline);
+    if (out.kind === 'none') return;
+    counts[out.kind]++;
+    if (out.kind === 'unchanged') return;
+    const name = String(ev['Event Name'] || '(unnamed)');
+    lines.push(name + ': ' + out.line);
+    log_('task status', name, out.kind, out.kind === 'failed' ? 'FAILED' : out.kind === 'skipped' ? 'skipped' : 'ok', out.line);
+  });
+  const c = counts;
+  log_('task status', '', 'summary', c.failed || c.left ? 'ok with problems' : 'ok',
+    c.updated + ' post(s) updated, ' + c.unchanged + ' unchanged, ' + c.skipped + ' skipped (archived)' +
+    (c.failed ? ', ' + c.failed + ' failed' : '') + (c.left ? ', ' + c.left + ' left for the next run (out of time)' : ''));
+  return { counts: counts, lines: lines };
+}
+
+/** Menu: refreshes Open Tasks and the forum post timelines now and shows what happened. */
+function refreshTaskStatusNow() {
+  startClock_();
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) { notify_('Another run is in progress. Try again in a moment.'); return; }
+  try {
+    const r = refreshTaskStatus_(getConfig_()), c = r.counts;
+    notify_('Task status: ' + c.updated + ' post(s) updated, ' + c.unchanged + ' already up to date, ' + c.skipped + ' skipped (archived thread)' +
+      (c.failed ? ', ' + c.failed + ' FAILED' : '') + '. Open Tasks column refreshed.' +
+      (c.left ? '\n\n' + c.left + ' event(s) not reached (out of time) - run it again.' : '') +
+      (r.lines.length ? '\n\n' + r.lines.slice(0, 30).join('\n') + (r.lines.length > 30 ? '\n…see the Log tab for the rest' : '') : ''));
+  } catch (e) {
+    log_('task status', '', '', 'FAILED', e.message);
+    notify_('Task status refresh failed:\n\n' + e.message);
+  } finally {
+    lock.releaseLock();
+    flushLog_();
+  }
+}
+
+/** { sheet, row, map, ev } for the Events row with this Event ID, or null. */
+function eventRowById_(eventId) {
+  const sh = ss_().getSheetByName(TAB.EVENTS);
+  if (!sh || !eventId) return null;
+  const map = headerMap_(sh);
+  const last = lastDataRow_(sh, map['Event ID']);
+  if (last < 2) return null;
+  const rows = sh.getRange(2, 1, last - 1, sh.getLastColumn()).getValues();
+  for (let i = 0; i < rows.length; i++) {
+    if (rows[i][map['Event ID'] - 1] !== eventId) continue;
+    const ev = {};
+    Object.keys(map).forEach(h => { ev[h] = rows[i][map[h] - 1]; });
+    return { sheet: sh, row: i + 2, map: map, ev: ev };
+  }
+  return null;
+}
+
+/** Mark done link for a task ('' without a web app URL or Task ID). */
+function markDoneUrl_(base, taskId) {
+  return base && taskId ? base + (base.indexOf('?') >= 0 ? '&' : '?') + 't=' + taskId : '';
+}
+
+/**
+ * First message of the forum post. The timeline heading shows progress ("3/7 done"); each task is ✅ done (struck through),
+ * ⚠️ overdue or ⬜ open, and open tasks get a Mark done link when Config > Web App URL is set (base). If the links would push
+ * it past Discord's 2000 characters they are left out.
+ */
+function buildDiscordContent_(ev, name, links, timeline, roles, base) {
   const lines = [
     '**' + name + '**',
     ':calendar: ' + fmt_(ev['Date'], 'EEEE d MMMM yyyy') + timeRange_(ev) + (ev['Venue'] ? '  |  :round_pushpin: ' + ev['Venue'] : ''),
@@ -2581,9 +2793,19 @@ function buildDiscordContent_(ev, name, links, timeline, roles) {
   const officers = officerIds_(ev);
   if (officers.length) lines.push('', ':busts_in_silhouette: **Officers:** ' + officers.map(u => '<@' + u + '>').join(' '));
   if (roles && roles.length) lines.push('', ':loudspeaker: ' + roles.map(r => '<@&' + r + '>').join(' '));
-  lines.push('', '**Timeline**');
-  timeline.forEach(t => lines.push('• ' + fmt_(t.due, 'EEE d MMM') + ' — ' + t.task + (t.owner ? ' (' + t.owner + ')' : '')));
-  return lines.join('\n').slice(0, 2000);
+  const today = startOfDay_(new Date());
+  const c = taskCounts_(timeline, today);
+  lines.push('', '**Timeline**' + (c.total ? ' (' + c.done + '/' + c.total + ' done)' : ''));
+  // ✅ done (struck through), ⚠️ overdue (open and due before today), ⬜ open
+  const timelineLines = withLinks => timeline.map(t => {
+    const text = fmt_(t.due, 'EEE d MMM') + ' — ' + t.task + (t.owner ? ' (' + t.owner + ')' : '');
+    if (t.done) return '• ✅ ~~' + text + '~~';
+    const marker = t.due instanceof Date && t.due < today ? '⚠️' : '⬜';
+    const url = withLinks ? markDoneUrl_(base, t.taskId) : '';
+    return '• ' + marker + ' ' + text + (url ? ' — [✅ Mark done](<' + url + '>)' : '');
+  });
+  const full = lines.concat(timelineLines(true)).join('\n');
+  return (full.length <= 2000 ? full : lines.concat(timelineLines(false)).join('\n')).slice(0, 2000);
 }
 
 /**
@@ -2619,7 +2841,7 @@ function createDiscordPost_(cfg, ev, name, links, timeline, appliedTags) {
     contentType: 'application/json',
     payload: JSON.stringify({
       thread_name: (fmt_(ev['Date'], 'yyyy-MM-dd') + ' ' + name).slice(0, 100),
-      content: buildDiscordContent_(ev, name, links, timeline, postPingRoles_(cfg)),
+      content: postContent_(cfg, ev, name, links, timeline),
       flags: 4,
       allowed_mentions: { parse: [], users: officerIds_(ev), roles: postPingRoles_(cfg) },
       applied_tags: (appliedTags || []).slice(0, 5),
@@ -2633,20 +2855,24 @@ function createDiscordPost_(cfg, ev, name, links, timeline, appliedTags) {
 }
 
 /** Edits the first message of the forum post (its id equals the thread id) so date, time, venue and timeline are current. */
-function editDiscordPost_(cfg, ev, name, timeline) {
+function editDiscordPost_(cfg, ev, name, timeline, content) {
+  content = content || postContent_(cfg, ev, name, linksFromEvent_(ev), timeline);
   const res = discordFetch_(
     cfg['Discord Webhook URL'] + '/messages/' + encodeURIComponent(ev['Thread ID']) + '?thread_id=' + encodeURIComponent(ev['Thread ID']),
     {
       method: 'patch',
       contentType: 'application/json',
       // roles stay in the text but are not allowed to ping again (only the new post pings them)
-      payload: JSON.stringify({ content: buildDiscordContent_(ev, name, linksFromEvent_(ev), timeline, postPingRoles_(cfg)), allowed_mentions: { parse: [], users: officerIds_(ev) } }),
+      payload: JSON.stringify({ content: content, allowed_mentions: { parse: [], users: officerIds_(ev) } }),
     },
     { retry5xx: true }
   );
   if (res.getResponseCode() >= 300) {
-    throw new Error('Discord returned ' + res.getResponseCode() + ': ' + res.getContentText().slice(0, 200));
+    const err = new Error('Discord returned ' + res.getResponseCode() + ': ' + res.getContentText().slice(0, 200));
+    try { err.discordCode = Number(JSON.parse(res.getContentText()).code) || 0; } catch (e) { err.discordCode = 0; }
+    throw err;
   }
+  return content;
 }
 
 function postToThread_(cfg, threadId, content, mentions) {

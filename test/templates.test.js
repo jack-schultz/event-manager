@@ -217,3 +217,40 @@ test('Update fills in the Discord Thread link when the Server ID was set later',
   assert.strictEqual(s.get('Discord Thread'), 'https://discord.com/channels/555555555555555555/222222222222222222');
   assert.match(s.h.alerts.pop(), /✓ Discord Thread: link filled in/);
 });
+
+test('the forum post timeline has a Mark done link per task, and Update strikes out done tasks', () => {
+  const s = setup();
+  setConfig(s.h, {
+    'Root Folder ID': s.d.root.getId(), 'Discord Webhook URL': 'https://discord.com/api/webhooks/1/abc',
+    'Tag: Semester 1': '100000000000000001', 'Tag: 2027': '100000000000000002',
+    'Web App URL': 'https://script.google.com/macros/s/XYZ/exec',
+  });
+  s.add({ 'Event Name': 'Quiz Night', 'Date': new Date(2027, 2, 12), 'Venue': 'Hall' });
+  s.h.ctx.createSelectedEvent();
+  const tasks = s.h.ss.getSheetByName('Tasks');
+  const m = s.h.ctx.headerMap_(tasks);
+  const rows = tasks.getRange(2, 1, s.h.ctx.lastDataRow_(tasks, m['Event ID']) - 1, tasks.getLastColumn()).getValues();
+  assert.ok(rows.length > 0, 'template tasks were added');
+  const post = s.h.fetches.find(f => f.method === 'post' && f.payload && f.payload.thread_name);
+  rows.forEach(r => assert.ok(post.payload.content.includes(
+    '[✅ Mark done](<https://script.google.com/macros/s/XYZ/exec?t=' + r[m['Task ID'] - 1] + '>)'), 'link for ' + r[m['Task'] - 1]));
+
+  tasks.getRange(2, m['Done']).setValue(true);
+  s.add({ 'Venue': 'Library' });
+  s.h.answer('YES');
+  s.h.ctx.updateSelectedEvent();
+  const edit = s.h.fetches.find(f => f.method === 'patch');
+  assert.ok(edit.payload.content.includes('~~'), 'done task struck out');
+  assert.ok(!edit.payload.content.includes('t=' + rows[0][m['Task ID'] - 1]), 'no link for the done task');
+  assert.ok(edit.payload.content.includes('t=' + rows[1][m['Task ID'] - 1]), 'open tasks keep their link');
+});
+
+test('the forum post drops Mark done links rather than going over 2000 characters', () => {
+  const { ctx } = loadCodeGs();
+  const ev = { 'Date': new Date(2027, 2, 12), 'Start Time': '', 'End Time': '', 'Venue': '', 'Event Officers Discord IDs': '' };
+  const timeline = Array.from({ length: 20 }, (_, i) => ({ task: 'Task ' + i, owner: '', due: new Date(2027, 2, i + 1), taskId: 'x'.repeat(36) }));
+  const text = ctx.buildDiscordContent_(ev, 'Quiz', {}, timeline, [], 'https://script.google.com/macros/s/' + 'A'.repeat(70) + '/exec');
+  assert.ok(text.length <= 2000);
+  assert.doesNotMatch(text, /Mark done/);
+  assert.match(text, /Task 19/);
+});

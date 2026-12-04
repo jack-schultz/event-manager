@@ -16,7 +16,7 @@ time-driven triggers, a web app for "Mark done" links). Never propose anything n
 ## What it does
 - Events tab: one row per event (name, date, start/end time, venue, officers' Discord IDs, optional semester, status).
   Menu **Events**: Create / Update / Delete selected event, Re-sync task calendar, Send reminders now,
-  Install daily reminders (8am), Create/refresh Tasks post, Create/refresh public events list, First-time setup.
+  Install daily reminders (8am), Refresh task status now, Create/refresh Tasks post, Create/refresh public events list, First-time setup.
 - Semesters: Config `Semester Start Months` (default `1,7`, `none` = no Sem folders/tags) via `semesterStarts_`/`semesterFor_(date, override, cfg)`.
 - **Create**: warns on date clashes (calendars + Known External Events tab + other rows), makes Drive folder
   `<root>/<year>/Sem <n>/yyyy-mm-dd <Event Name>`, copies up to 4 templates (Event Details doc, Slides, Feedback Form,
@@ -36,6 +36,11 @@ time-driven triggers, a web app for "Mark done" links). Never propose anything n
   public server (Config "Discord Events Server ID") for Created rows within "Discord Events Days Ahead" (14) that have a start
   time; PATCHes when the hidden "Applied Discord Event" fingerprint differs; deletes on Cancelled / Delete event. Create/Update
   sync their row immediately. "Discord Event ID" column. Token in Script Properties `DISCORD_BOT_TOKEN` (menu "Set Discord bot token").
+- **Live task status** (`refreshTaskStatus_` / `refreshEventStatus_`): the forum post's first message shows
+  `**Timeline** (n/m done)` with ✅ done (struck) / ⚠️ overdue / ⬜ open + Mark done links; the Events "Open Tasks" column
+  (right after `Auto ->`, red if overdue, green when all done) shows the same count. Refreshed at 8am, on Mark done, on Update,
+  and by menu "Refresh task status now". Scope: Created events until all tasks done and last due 7+ days ago. Edits only when
+  the hidden "Applied Post" MD5 fingerprint differs; archived thread (Discord 50083) = ↷ skipped, retried next run.
 - **Mark done web app** (`doGet`/`markTaskDone`): execute as owner, access "Anyone"; URL must end `/exec`.
   (Open issue: user's link returns "page not found" on their Workspace domain – probably deployment/access settings.)
 - **Log tab** (`log_`/`flushLog_`), **How to use** tab (`HELP_LINES`, rebuilt when `HELP_VERSION` changes),

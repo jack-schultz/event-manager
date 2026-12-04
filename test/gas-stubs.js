@@ -116,6 +116,8 @@ class FakeRange {
   setNote(n) { this.sh.notes[this.r + ',' + this.c] = n; return this.p; }
   setDataValidation(rule) { this.sh.rules = this.sh.rules || {}; for (let i = 0; i < this.nr; i++) for (let j = 0; j < this.nc; j++) this.sh.rules[(this.r + i) + ',' + (this.c + j)] = rule; return this.p; }
   getDataValidation() { return (this.sh.rules && this.sh.rules[this.r + ',' + this.c]) || null; }
+  setBackground(c) { this.sh.bg = this.sh.bg || {}; for (let i = 0; i < this.nr; i++) for (let j = 0; j < this.nc; j++) this.sh.bg[(this.r + i) + ',' + (this.c + j)] = c; return this.p; }
+  getBackground() { return (this.sh.bg && this.sh.bg[this.r + ',' + this.c]) || null; }
   insertCheckboxes() { for (let i = 0; i < this.nr; i++) if (this.sh.cell(this.r + i, this.c) === '') this.sh.put(this.r + i, this.c, false); return this.p; }
 }
 class FakeSpreadsheet {
@@ -160,6 +162,10 @@ function loadCodeGs(opts) {
       formatDate,
       sleep: () => {},
       getUuid: () => require('crypto').randomUUID(),
+      DigestAlgorithm: { MD5: 'md5' },
+      Charset: { UTF_8: 'utf8' },
+      computeDigest: (alg, text) => Array.from(require('crypto').createHash(alg).update(String(text), 'utf8').digest()),
+      base64Encode: bytes => Buffer.from(bytes).toString('base64'),
     },
     PropertiesService: {
       getScriptProperties: () => ({

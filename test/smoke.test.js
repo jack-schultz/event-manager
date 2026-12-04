@@ -84,8 +84,9 @@ test('sendDueReminders posts to the event thread and pings only listed users', (
 
   h.ctx.sendDueReminders();
 
-  const posts = h.fetches.filter(f => f.url.includes('thread_id=333333333333333333'));
+  const posts = h.fetches.filter(f => f.method === 'post' && f.url.includes('thread_id=333333333333333333'));
   assert.strictEqual(posts.length, 1);
+  assert.strictEqual(h.fetches.filter(f => f.method === 'patch').length, 1, 'the forum post timeline was refreshed too');
   const body = posts[0].payload;
   assert.match(body.content, /Book room/);
   assert.doesNotMatch(body.content, /Far away/);
