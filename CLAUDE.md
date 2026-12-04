@@ -41,8 +41,7 @@ time-driven triggers, a web app for "Mark done" links). Never propose anything n
   (right after `Auto ->`, red if overdue, green when all done) shows the same count. Refreshed at 8am, on Mark done, on Update,
   and by menu "Refresh task status now". Scope: Created events until all tasks done and last due 7+ days ago. Edits only when
   the hidden "Applied Post" MD5 fingerprint differs; archived thread (Discord 50083) = ↷ skipped, retried next run.
-- **Mark done web app** (`doGet`/`markTaskDone`): execute as owner, access "Anyone"; URL must end `/exec`.
-  (Open issue: user's link returns "page not found" on their Workspace domain – probably deployment/access settings.)
+- **Mark done web app** (`doGet`/`markTaskDone`): execute as owner, access "Anyone"; URL must end `/exec`. Works on the user's deployment.
 - **Log tab** (`log_`/`flushLog_`), **How to use** tab (`HELP_LINES`, rebuilt when `HELP_VERSION` changes),
   header notes (`HEADER_NOTES`).
 
