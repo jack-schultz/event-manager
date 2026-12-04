@@ -25,29 +25,54 @@ const TAB = {
   TASKS: 'Tasks',
   CONFIG: 'Config',
   EXTERNAL: 'Known External Events',
+  DROPDOWNS: 'Dropdown Options',
   HELP: 'How to use',
   LOG: 'Log',
 };
 
 const EVENT_HEADERS = [
-  'Event Name', 'Date', 'Start Time', 'End Time', 'Venue', 'Event Officers Discord IDs',
-  'Semester (optional)', 'Status', 'Public Description',
+  'Event Name', 'Date', 'Start Time', 'End Time', 'Tentative Bookings', 'Venue', 'Event Officers Discord IDs',
+  'Type', 'Sponsor', 'Collaborators', 'Notes / Comments',
+  'Semester (optional)', 'Public Description', '<- Manual', 'Status', 'Auto ->',
   'Folder', 'Event Details', 'Slides', 'Catering Order', 'Feedback Form', 'Discord Thread',
   'Event ID', 'Thread ID', 'Calendar Event ID', 'Discord Event ID',
   'Applied Date', 'Applied Start', 'Applied End', 'Applied Venue', 'Applied Officers', 'Update Progress', 'Applied Discord Event',
 ];
 // Blank = not created yet. The script sets "Created"; the rest are chosen by hand. Done, Cancelled and Archived stop reminders.
 const STATUS_VALUES = ['Created', 'Done', 'Cancelled', 'Archived'];
+// Divider columns: filled down with their own name and coloured, so you can see which columns are yours and which the script fills in.
+const DIVIDER_HEADERS = ['<- Manual', 'Auto ->'];
+const DIVIDER_COLOUR = '#6aa84f';
+const EVENT_TYPES = ['General Meeting', 'Workshop', 'Sponsored Event', 'Social', 'Panel', 'Hackathon', 'Quiz', 'Club Promotion', 'Industry Night'];
+// Dropdown Options tab: a banner in row 1, headings in row 3, options from row 4 down.
+const DROPDOWN_HEADER_ROW = 3;
+const DROPDOWN_BANNER = "Add new entries below (DON'T REMOVE PREVIOUS VALID ENTRIES)";
+const DROPDOWN_NOTE = 'Note: the "TBD" and "No ..." options are deliberately specific, so an event created with one of them can be found (searched for) and updated properly when it changes.';
+// [heading on Dropdown Options, Events column it feeds, strict?, starting options (only written when the tab is first created)]
+const DROPDOWN_LISTS = [
+  ['Sponsors', 'Sponsor', true, ['Sponsors TBD', 'No Sponsors', 'Example Sponsor 1', 'Example Sponsor 2', 'Example Sponsor 3']],
+  ['Locations', 'Venue', true, ['Venue TBD', 'Example Venue 1', 'Example Venue 2', 'Example Venue 3', 'Example Venue 4']],
+  ['Collaborators', 'Collaborators', false, ['Collaborators TBD', 'No Collaborators', 'Example Collaborator 1', 'Example Collaborator 2', 'Example Collaborator 3']],
+];
+// Pre-filled into empty Events rows (rows with no event yet) by First-time setup.
+const EVENT_ROW_DEFAULTS = { 'Venue': 'Venue TBD', 'Sponsor': 'No Sponsors' };
 const HEADER_NOTES = {
  "Events": {
   "Event Name": "Used in the folder name, calendar entries, Discord post and as {{EVENT_NAME}} in your templates. To rename an event later, edit this and run Events > Update selected event.",
   "Date": "Type a real date (e.g. 12/03/2027). You choose it - the script only warns about clashes. To change it after the event is created, edit it and run Events > Update selected event.",
   "Start Time": "Time of day, e.g. 6:00 PM. Blank = all-day calendar entry. Used as {{START_TIME}}. Changed later? Run Update selected event.",
   "End Time": "Time of day, e.g. 8:00 PM. Blank = 2 hours after the start on the calendar. Used as {{END_TIME}}. Changed later? Run Update selected event.",
-  "Venue": "Used as {{VENUE}} and as the calendar location. Changed later? Run Update selected event.",
+  "Tentative Bookings": "Optional, for your own notes (e.g. rooms or dates held but not confirmed). Not used by the script.",
+  "Venue": "Pick from the dropdown - add new venues to the Locations list on the Dropdown Options tab. Used as {{VENUE}} and as the calendar location. Changed later? Run Update selected event.",
   "Event Officers Discord IDs": "Discord user IDs of the officers organising this event, separated by commas (can be blank; the first 10 are used). They are @mentioned in every Discord notification for the event. Keep this column as Plain text. After changing it, run Update selected event to announce who was added or removed. (Discord: turn on Developer Mode, right-click a person > Copy User ID.)",
+  "Type": "Optional. What kind of event it is (dropdown). Not used by the script.",
+  "Sponsor": "Optional. Pick from the dropdown - add new sponsors to the Sponsors list on the Dropdown Options tab. Not used by the script.",
+  "Collaborators": "Optional. Other clubs running the event with you. Pick from the dropdown (the Collaborators list on the Dropdown Options tab) or type your own. Not used by the script.",
+  "Notes / Comments": "Optional free text for the committee. Not used by the script.",
   "Semester (optional)": "Leave blank for the default (Jan-Jun = semester 1, Jul-Dec = semester 2). Type 1 or 2 to override. Decides the Sem folder and the Discord semester tag. Changed later? Run Update selected event to move the folder.",
   "Status": "Leave blank until the event is created - the script then sets Created. Choose Done, Cancelled or Archived to stop its Discord reminders (no files are deleted). Cancelled also deletes its event on the public Discord server (at the next 8am run, or use Events > Sync Discord events now).",
+  "<- Manual": "Divider. The columns to the left are yours to fill in.",
+  "Auto ->": "Divider. The columns to the right are filled in by the script - leave them alone.",
   "Public Description": "Optional. Shown as the description of the event on the PUBLIC Discord server (up to 1000 characters). Write it for the public - never put internal links here. Changes are sent at the next 8am run, or use Events > Sync Discord events now / Update selected event.",
   "Folder": "Filled in by the script: link to the event's Drive folder.",
   "Event Details": "Filled in by the script: link to the Event Details doc (its Timeline tab lists every task).",
@@ -167,20 +192,28 @@ function setupSheets() {
 
   const events = getOrCreateTab_(ss, TAB.EVENTS, EVENT_HEADERS);
   dropColumns_(events, ['Catering Needed', 'Applied Catering']);   // retired: catering is now always on
+  renameEventColumns_(events);
+  const before = headerMap_(events);
+  ensureEventColumns_(events);
+  // columns this run had to add go next to their neighbours instead of the far right (columns you moved yourself are left alone)
+  EVENT_HEADERS.forEach((h, i) => { if (!before[h] && i > 0) placeColumnAfter_(events, h, EVENT_HEADERS[i - 1]); });
   const map = headerMap_(events);
   events.getRange(2, map['Status'], 500, 1).setDataValidation(
     SpreadsheetApp.newDataValidation().requireValueInList(STATUS_VALUES, true).setAllowInvalid(false)
       .setHelpText('Leave blank until the event is created. Created = set by the script. Done, Cancelled or Archived stop reminders.').build());
   events.getRange(2, map['Date'], 500, 1).setNumberFormat('ddd d mmm yyyy');
-  events.getRange(2, map['Start Time'], 500, 2).setNumberFormat('h:mm am/pm');
-  ensureEventColumns_(events);
+  events.getRange(2, map['Start Time'], 500, 1).setNumberFormat('h:mm am/pm');
+  events.getRange(2, map['End Time'], 500, 1).setNumberFormat('h:mm am/pm');
   placeOfficersColumn_(events);
-  placeColumnAfter_(events, 'Public Description', 'Status');
   {
-    ['Event Officers Discord IDs', 'Discord Event ID'].forEach(h => {      // IDs are 18 digits; Sheets would round numbers
+    ['Event Officers Discord IDs', 'Discord Event ID', 'Notes / Comments'].forEach(h => {      // IDs are 18 digits; Sheets would round numbers
       events.getRange(2, headerMap_(events)[h], Math.max(events.getMaxRows() - 1, 1), 1).setNumberFormat('@');
     });
   }
+  const dropdowns = setupDropdownOptions_(ss);
+  setupEventDropdowns_(events, dropdowns);
+  setupEventDividers_(events);
+  fillEventRowDefaults_(events);
   APPLIED_HEADERS.forEach(h => {
     const c = headerMap_(events)[h];
     events.getRange(2, c, Math.max(events.getMaxRows() - 1, 1), 1).setNumberFormat('@');
@@ -258,7 +291,7 @@ function setupSheets() {
   );
 }
 
-const HELP_VERSION = '2026-12-04d';
+const HELP_VERSION = '2026-12-04e';
 const HELP_LINES = [
  [
   "Club Event Manager - how to use this sheet",
@@ -305,7 +338,7 @@ const HELP_LINES = [
   "h2"
  ],
  [
-  "1. On the Events tab add a row: Event Name, Date, Start Time, End Time, Venue and Event Officers Discord IDs. A Catering Order sheet is always created - if the event needs no catering, just don't use it. Leave Status blank. Semester is optional.",
+  "1. On the Events tab add a row: Event Name, Date, Start Time, End Time, Venue and Event Officers Discord IDs. A Catering Order sheet is always created - if the event needs no catering, just don't use it. Leave Status blank. Semester is optional. Tentative Bookings, Type, Sponsor, Collaborators and Notes / Comments are for the committee - the script doesn't use them.",
   "p"
  ],
  [
@@ -549,7 +582,11 @@ const HELP_LINES = [
   "h2"
  ],
  [
-  "- Events: one row per event. You fill in Event Name, Date, Start Time, End Time, Venue, Event Officers Discord IDs and optionally Semester and Public Description. Status is a dropdown. The rest is filled in by the script - leave the ID columns alone. The hidden \"Applied …\" columns are the script's memory of what it last set up; don't edit them.",
+  "- Events: one row per event. Everything left of the green \"<- Manual\" column is yours: Event Name, Date, Start Time, End Time, Venue, Event Officers Discord IDs, optionally Semester and Public Description, plus Tentative Bookings, Type, Sponsor, Collaborators and Notes / Comments (for the committee only - not used by the script). Status is a dropdown. Everything right of \"Auto ->\" is filled in by the script - leave the ID columns alone. The hidden \"Applied …\" columns are the script's memory of what it last set up; don't edit them. Empty rows start with Venue TBD and No Sponsors.",
+  "p"
+ ],
+ [
+  "- Dropdown Options: the lists behind the Sponsor, Venue (Locations) and Collaborators dropdowns. Add new entries at the bottom of a list; don't remove entries that events already use. Venue and Sponsor only accept values from their list; Collaborators also accepts your own text.",
   "p"
  ],
  [
@@ -666,6 +703,97 @@ function getOrCreateTab_(ss, name, headers) {
     sh.getRange(1, 1, 1, headers.length).setValues([headers]).setFontWeight('bold');
   }
   return sh;
+}
+
+/** Creates the Dropdown Options tab (banner, headings, starting options) if missing, adds any missing headings, and returns it. */
+function setupDropdownOptions_(ss) {
+  let sh = ss.getSheetByName(TAB.DROPDOWNS);
+  if (!sh) {
+    sh = ss.insertSheet(TAB.DROPDOWNS);
+    sh.getRange(1, 1, 1, sh.getMaxColumns()).merge();
+    sh.getRange(1, 1).setValue(DROPDOWN_BANNER).setFontWeight('bold').setBackground('#ff0000');
+    DROPDOWN_LISTS.forEach((d, i) => {
+      sh.getRange(DROPDOWN_HEADER_ROW, i + 1).setValue(d[0]).setFontWeight('bold');
+      sh.getRange(DROPDOWN_HEADER_ROW + 1, i + 1, d[3].length, 1).setValues(d[3].map(v => [v]));
+    });
+    sh.getRange(DROPDOWN_HEADER_ROW + 1, DROPDOWN_LISTS.length + 1).setValue(DROPDOWN_NOTE);
+    [150, 260, 165].forEach((w, i) => sh.setColumnWidth(i + 1, w));
+    sh.setFrozenRows(DROPDOWN_HEADER_ROW);
+  } else {
+    const map = dropdownHeaderMap_(sh);
+    DROPDOWN_LISTS.forEach(d => {
+      if (map[d[0]]) return;
+      const used = Object.keys(map).map(k => map[k]);
+      const col = used.length ? Math.max.apply(null, used) + 1 : 1;
+      sh.getRange(DROPDOWN_HEADER_ROW, col).setValue(d[0]).setFontWeight('bold');
+      map[d[0]] = col;
+    });
+  }
+  return sh;
+}
+
+/** Headings in row DROPDOWN_HEADER_ROW of the Dropdown Options tab -> column number. */
+function dropdownHeaderMap_(sh) {
+  const map = {};
+  sh.getRange(DROPDOWN_HEADER_ROW, 1, 1, Math.max(sh.getLastColumn(), 1)).getValues()[0]
+    .forEach((h, i) => { if (h !== '') map[String(h).trim()] = i + 1; });
+  return map;
+}
+
+/** Type dropdown, plus Venue / Sponsor / Collaborators dropdowns that read their options from the Dropdown Options tab. */
+function setupEventDropdowns_(events, dropdowns) {
+  const map = headerMap_(events);
+  const rows = Math.max(events.getMaxRows() - 1, 1);
+  events.getRange(2, map['Type'], rows, 1).setDataValidation(
+    SpreadsheetApp.newDataValidation().requireValueInList(EVENT_TYPES, true).setAllowInvalid(false).build());
+  const dmap = dropdownHeaderMap_(dropdowns);
+  const optionRows = Math.max(dropdowns.getMaxRows() - DROPDOWN_HEADER_ROW, 1);
+  DROPDOWN_LISTS.forEach(d => {
+    if (!dmap[d[0]] || !map[d[1]]) return;
+    const source = dropdowns.getRange(DROPDOWN_HEADER_ROW + 1, dmap[d[0]], optionRows, 1);
+    events.getRange(2, map[d[1]], rows, 1).setDataValidation(
+      SpreadsheetApp.newDataValidation().requireValueInRange(source, true).setAllowInvalid(!d[2]).build());
+  });
+}
+
+/** Colours the "<- Manual" / "Auto ->" divider columns and fills their name down every row. */
+function setupEventDividers_(events) {
+  const map = headerMap_(events);
+  const rows = Math.max(events.getMaxRows(), 2);
+  DIVIDER_HEADERS.forEach(h => {
+    const c = map[h];
+    if (!c) return;
+    events.getRange(1, c, rows, 1).setBackground(DIVIDER_COLOUR).setFontWeight('bold');
+    events.getRange(2, c, rows - 1, 1).setValues(Array.from({ length: rows - 1 }, () => [h]));
+    events.setColumnWidth(c, 75);
+  });
+}
+
+/** Pre-fills EVENT_ROW_DEFAULTS into blank cells of rows that don't hold an event yet (no name, no Event ID). */
+function fillEventRowDefaults_(events) {
+  const map = headerMap_(events);
+  const n = Math.max(events.getMaxRows() - 1, 1);
+  const names = events.getRange(2, map['Event Name'], n, 1).getValues();
+  const ids = events.getRange(2, map['Event ID'], n, 1).getValues();
+  Object.keys(EVENT_ROW_DEFAULTS).forEach(h => {
+    if (!map[h]) return;
+    const range = events.getRange(2, map[h], n, 1);
+    const vals = range.getValues();
+    let changed = false;
+    vals.forEach((r, i) => {
+      if (r[0] === '' && names[i][0] === '' && ids[i][0] === '') { r[0] = EVENT_ROW_DEFAULTS[h]; changed = true; }
+    });
+    if (changed) range.setValues(vals);
+  });
+}
+
+/** Renames Events headings whose name changed in a newer version of the script. */
+function renameEventColumns_(sheet) {
+  const renames = { 'Event Officers': 'Event Officers Discord IDs', 'Tentitive Bookings': 'Tentative Bookings' };
+  Object.keys(renames).forEach(from => {
+    const map = headerMap_(sheet);
+    if (map[from] && !map[renames[from]]) sheet.getRange(1, map[from]).setValue(renames[from]);
+  });
 }
 
 // ---------------------------------------------------------------- create event
@@ -2602,11 +2730,8 @@ function setText_(sheet, row, map, header, value) {
 
 /** Adds any Events columns introduced by newer versions of the script; the Applied* columns are hidden plain-text. */
 function ensureEventColumns_(sheet) {
+  renameEventColumns_(sheet);
   let map = headerMap_(sheet);
-  if (map['Event Officers'] && !map['Event Officers Discord IDs']) { // header was renamed in a newer version
-    sheet.getRange(1, map['Event Officers']).setValue('Event Officers Discord IDs');
-    map = headerMap_(sheet);
-  }
   let added = false;
   EVENT_HEADERS.forEach(h => {
     if (map[h]) return;

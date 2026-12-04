@@ -40,7 +40,10 @@ time-driven triggers, a web app for "Mark done" links). Never propose anything n
   header notes (`HEADER_NOTES`).
 
 Tabs (created/maintained by `setupSheets`): Events, Timeline Template, Tasks, Config (Setting/Value/Notes; also
-script-managed values like Tasks Thread ID, Public Events Message ID), Known External Events, Log, How to use.
+script-managed values like Tasks Thread ID, Public Events Message ID), Known External Events, Log, How to use, Dropdown Options
+(banner row 1, headings row 3: Sponsors/Locations/Collaborators feed Sponsor/Venue/Collaborators dropdowns; seeded with
+"Example …" placeholders only when created). Events also has committee-only columns the script ignores (Tentative Bookings,
+Type, Sponsor, Collaborators, Notes / Comments) and green divider columns "<- Manual" / "Auto ->" filled down every row.
 
 ## Conventions – keep following these
 - Read/write cells **by header name** (`headerMap_`, `ensureColumns_`, `ensureEventColumns_`), never by position.

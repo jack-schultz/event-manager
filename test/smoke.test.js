@@ -16,7 +16,7 @@ function setConfig(h, values) {
 test('Code.gs loads and setupSheets creates every tab', () => {
   const h = loadCodeGs();
   h.ctx.setupSheets();
-  ['Events', 'Timeline Template', 'Tasks', 'Config', 'Known External Events', 'Log', 'How to use']
+  ['Events', 'Timeline Template', 'Tasks', 'Config', 'Known External Events', 'Log', 'How to use', 'Dropdown Options']
     .forEach(n => assert.ok(h.ss.getSheetByName(n), 'missing tab ' + n));
   const ev = h.ss.getSheetByName('Events');
   assert.deepStrictEqual(Object.keys(h.ctx.headerMap_(ev)).sort(), Array.from(h.consts.EVENT_HEADERS).sort());

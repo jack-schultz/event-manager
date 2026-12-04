@@ -74,6 +74,15 @@ class FakeSheet {
   deleteRow(r) { this.data.splice(r - 1, 1); this.maxRows--; }
   deleteRows(r, n) { this.data.splice(r - 1, n); this.maxRows -= n; }
   deleteColumn(c) { this.data.forEach(row => row && row.splice(c - 1, 1)); }
+  moveColumns(range, dest) {   // like Sheets: dest is the column index before the move
+    const c = range.getColumn();
+    this.data.forEach(row => {
+      if (!row) return;
+      while (row.length < Math.max(c, dest)) row.push('');
+      const v = row.splice(c - 1, 1)[0];
+      row.splice(c < dest ? dest - 2 : dest - 1, 0, v);
+    });
+  }
   insertRowsAfter(after, n) { this.data.splice(after, 0, ...Array.from({ length: n }, () => [])); this.maxRows += n; }
   clear() { this.data = []; return this.p; }
 }
@@ -167,7 +176,7 @@ function loadCodeGs(opts) {
   vm.createContext(ctx);
   const src = fs.readFileSync(path.join(__dirname, '..', 'Code.gs'), 'utf8');
   // top-level const/let are not visible as context properties, so expose the ones tests want
-  vm.runInContext(src + '\n;globalThis.__consts = { TAB, EVENT_HEADERS, TASK_HEADERS, TEMPLATE_HEADERS, CONFIG_KEYS, HEADER_NOTES, HELP_LINES, HELP_VERSION };', ctx, { filename: 'Code.gs' });
+  vm.runInContext(src + '\n;globalThis.__consts = { TAB, EVENT_HEADERS, DROPDOWN_LISTS, DROPDOWN_BANNER, TASK_HEADERS, TEMPLATE_HEADERS, CONFIG_KEYS, HEADER_NOTES, HELP_LINES, HELP_VERSION };', ctx, { filename: 'Code.gs' });
 
   return {
     ctx, ss, fetches, alerts, logs, props, consts: ctx.__consts,
