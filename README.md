@@ -43,7 +43,7 @@ account – everything runs as whoever installs it), and admin rights on the clu
 3. Run **First-time setup** again if the first click only did the authorisation.
 
 This creates the tabs: Events, Timeline Template, Tasks, Config, Known External Events, Log, How to use and
-Dropdown Options. The **How to use** tab explains day-to-day use; every column header has a note explaining it.
+Dropdown Options. The Log tab starts hidden (**View > Hidden sheets > Log**). The **How to use** tab explains day-to-day use; every column header has a note explaining it.
 
 ### 3. Prepare Google Drive and templates
 
@@ -123,7 +123,7 @@ If the link shows "page not found" on a Google Workspace (e.g. uni) account, che
 ### 8. Test it
 
 For your first run, point the Config at a **test** Drive folder, calendar and Discord channel. Add a row on the Events tab (name, date, start/end time,
-venue, officers' Discord IDs), select it and run **Events > Create selected event**. Check the **Log** tab if
+venue, officers' Discord IDs), select it and run **Events > Create selected event**. Check the **Log** tab (View > Hidden sheets) if
 anything goes wrong.
 
 ## What's pre-filled (change to suit your club)
@@ -135,7 +135,7 @@ First-time setup fills in examples and defaults so the sheet works straight away
 | Events > **Type** dropdown | General Meeting, Workshop, Sponsored Event, Social, Panel, Hackathon, Quiz, Club Promotion, Industry Night | Every setup run – the list is `EVENT_TYPES` in `Code.gs`, so edit it there (edits made in the sheet's data validation are reset) |
 | **Timeline Template** | 7 example tasks: Confirm date and venue (−56 days), Advertising design done (−10), Catering order submitted (−7), Social media post live (−7), Slides complete (−4), Run sheet finalised (−2), Send feedback form (+1), with owners like Event Manager, Design Team, Social Team | Only when the tab is empty |
 | **Dropdown Options** | "Example Sponsor/Venue/Collaborator 1…" plus Sponsors TBD, No Sponsors, Venue TBD, Collaborators TBD, No Collaborators | Only when the tab is first created. Replace the Example entries; keep the TBD/No ones |
-| Empty **Events** rows | Venue = Venue TBD, Sponsor = No Sponsors | Every setup run (empty rows only) |
+| Empty **Events** rows | Venue = Venue TBD, Sponsor = Sponsors TBD | Every setup run (empty rows only) |
 | **Config** defaults | Public Events Days Ahead 14, Public Events Max 10, Reminder Lead Days 7, Discord Events Days Ahead 14, Semester Start Months 1,7, blank Tag rows for 2026–2028 | When the row is first added; your values are never overwritten |
 
 The **How to use** tab and the column header notes are rebuilt by First-time setup – make your own notes elsewhere.

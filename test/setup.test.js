@@ -25,7 +25,7 @@ test('fresh setup lays out Events in EVENT_HEADERS order and creates Dropdown Op
   assert.strictEqual(ev.getRange(2, map['<- Manual']).getValue(), '<- Manual');
   assert.strictEqual(ev.getRange(900, map['Auto ->']).getValue(), 'Auto ->');
   assert.strictEqual(ev.getRange(2, map['Venue']).getValue(), 'Venue TBD');
-  assert.strictEqual(ev.getRange(2, map['Sponsor']).getValue(), 'No Sponsors');
+  assert.strictEqual(ev.getRange(2, map['Sponsor']).getValue(), 'Sponsors TBD');
 
   // a second run doesn't change the options you added
   dd.getRange(9, 2).setValue('My Venue');
@@ -104,4 +104,31 @@ test('Config is laid out in REQUIRED / OPTIONAL / DISCORD BOT REQUIRED groups an
   const col2 = rows().map(r => r[0]);
   assert.strictEqual(col2.indexOf('Tag: 2030'), col2.indexOf('Tag: 2029') + 1);
   assert.strictEqual(col2[col2.length - 1], 'Discord Events Days Ahead');
+});
+
+test('Log tab is hidden when first created, and an unhidden Log stays visible', () => {
+  const h = loadCodeGs();
+  h.ctx.setupSheets();
+  const log = h.ss.getSheetByName('Log');
+  assert.strictEqual(log.isSheetHidden(), true);
+  assert.strictEqual(h.ss.getSheetByName('Events').isSheetHidden(), false);
+  assert.strictEqual(h.ss.getSheetByName('Tasks').isSheetHidden(), false);
+  log.showSheet();
+  h.ctx.setupSheets();
+  h.ctx.log_('test', 'x', 'ok');
+  h.ctx.flushLog_();
+  assert.strictEqual(h.ss.getSheetByName('Log').isSheetHidden(), false);
+});
+
+test('Log made by the first log write is hidden too, but never as the only visible tab', () => {
+  const h = loadCodeGs();
+  h.ss.getSheets()[0].setName('Events');
+  h.ctx.log_('test', 'x', 'ok');
+  h.ctx.flushLog_();
+  assert.strictEqual(h.ss.getSheetByName('Log').isSheetHidden(), true);
+
+  const h2 = loadCodeGs();   // only an empty Sheet1: it becomes Log and must stay visible
+  h2.ctx.log_('test', 'x', 'ok');
+  h2.ctx.flushLog_();
+  assert.strictEqual(h2.ss.getSheetByName('Log').isSheetHidden(), false);
 });

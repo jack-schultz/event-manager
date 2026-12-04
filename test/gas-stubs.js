@@ -52,10 +52,13 @@ function chain_(target) {
 
 // ---- Spreadsheet fakes
 class FakeSheet {
-  constructor(ss, name, id) { this.ss = ss; this.name = name; this.id = id; this.data = []; this.maxRows = 1000; this.maxCols = 26; this.notes = {}; }
+  constructor(ss, name, id) { this.ss = ss; this.name = name; this.id = id; this.data = []; this.maxRows = 1000; this.maxCols = 26; this.notes = {}; this.hidden = false; }
   getName() { return this.name; }
   setName(n) { this.name = n; return this.p; }
   getSheetId() { return this.id; }
+  hideSheet() { this.hidden = true; return this.p; }
+  showSheet() { this.hidden = false; return this.p; }
+  isSheetHidden() { return !!this.hidden; }
   getMaxRows() { return this.maxRows; }
   getMaxColumns() { return this.maxCols; }
   getLastRow() { let l = 0; this.data.forEach((r, i) => { if (r && r.some(v => v !== '' && v !== undefined)) l = i + 1; }); return l; }

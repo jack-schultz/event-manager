@@ -55,7 +55,7 @@ const DROPDOWN_LISTS = [
   ['Collaborators', 'Collaborators', false, ['Collaborators TBD', 'No Collaborators', 'Example Collaborator 1', 'Example Collaborator 2', 'Example Collaborator 3']],
 ];
 // Pre-filled into empty Events rows (rows with no event yet) by First-time setup.
-const EVENT_ROW_DEFAULTS = { 'Venue': 'Venue TBD', 'Sponsor': 'No Sponsors' };
+const EVENT_ROW_DEFAULTS = { 'Venue': 'Venue TBD', 'Sponsor': 'Sponsors TBD' };
 const HEADER_NOTES = {
  "Events": {
   "Event Name": "Used in the folder name, calendar entries, Discord post and as {{EVENT_NAME}} in your templates. To rename an event later, edit this and run Events > Update selected event.",
@@ -270,7 +270,7 @@ function setupSheets() {
 
   getOrCreateTab_(ss, TAB.EXTERNAL, EXTERNAL_HEADERS).setFrozenRows(1);
   {
-    const log = getOrCreateTab_(ss, TAB.LOG, LOG_HEADERS);
+    const log = getOrCreateLogTab_(ss);
     log.setFrozenRows(1);
     log.setColumnWidth(1, 150); log.setColumnWidth(2, 200); log.setColumnWidth(7, 500);
   }
@@ -298,7 +298,7 @@ function setupSheets() {
   );
 }
 
-const HELP_VERSION = '2026-12-04i';
+const HELP_VERSION = '2026-12-04k';
 const HELP_LINES = [
  [
   "Club Event Manager - how to use this sheet",
@@ -413,7 +413,7 @@ const HELP_LINES = [
   "p"
  ],
  [
-  "- Log tab: every create, update, delete, mark-done and daily reminder run is recorded (time, who, step, ok / FAILED). If Discord or Google tells the script to slow down it waits and retries by itself - those show as retry. If an Update stops half-way, run it again: steps that already worked are skipped. Very long runs stop cleanly before Google's 6-minute limit and say so.",
+  "- Log tab (hidden - View > Hidden sheets > Log): every create, update, delete, mark-done and daily reminder run is recorded (time, who, step, ok / FAILED). If Discord or Google tells the script to slow down it waits and retries by itself - those show as retry. If an Update stops half-way, run it again: steps that already worked are skipped. Very long runs stop cleanly before Google's 6-minute limit and say so.",
   "p"
  ],
  [
@@ -589,7 +589,7 @@ const HELP_LINES = [
   "h2"
  ],
  [
-  "- Events: one row per event. Everything left of the green \"<- Manual\" column is yours: Event Name, Date, Start Time, End Time, Venue, Event Officers Discord IDs, optionally Semester and Public Description, plus Tentative Bookings, Type, Sponsor, Collaborators and Notes / Comments (for the committee only - not used by the script). Status is a dropdown. Everything right of \"Auto ->\" is filled in by the script - leave the ID columns alone. The hidden \"Applied …\" columns are the script's memory of what it last set up; don't edit them. Empty rows start with Venue TBD and No Sponsors.",
+  "- Events: one row per event. Everything left of the green \"<- Manual\" column is yours: Event Name, Date, Start Time, End Time, Venue, Event Officers Discord IDs, optionally Semester and Public Description, plus Tentative Bookings, Type, Sponsor, Collaborators and Notes / Comments (for the committee only - not used by the script). Status is a dropdown. Everything right of \"Auto ->\" is filled in by the script - leave the ID columns alone. The hidden \"Applied …\" columns are the script's memory of what it last set up; don't edit them. Empty rows start with Venue TBD and Sponsors TBD.",
   "p"
  ],
  [
@@ -610,6 +610,10 @@ const HELP_LINES = [
  ],
  [
   "- Config: folder, template, Discord, calendar and forum-tag settings, grouped into REQUIRED, OPTIONAL and DISCORD BOT REQUIRED (each row has a note). Add a \"Tag: <year>\" row for each new year.",
+  "p"
+ ],
+ [
+  "- Log (hidden): what the script did and any errors. Open it with View > Hidden sheets > Log (or the tab list at the bottom left). It stays visible once you unhide it.",
   "p"
  ],
  [
@@ -665,7 +669,7 @@ const HELP_LINES = [
   "p"
  ],
  [
-  "- Pre-filled examples - change them to suit your club: the Type dropdown list (set by the script; First-time setup resets it, so ask whoever maintains the script to change it), the 7 tasks on the Timeline Template (only added when that tab is empty), the \"Example …\" entries on Dropdown Options (only added when that tab is first made - replace them), Venue TBD / No Sponsors in empty Events rows, and the Config defaults (Public Events Days Ahead 14, Public Events Max 10, Reminder Lead Days 7, Discord Events Days Ahead 14, Semester Start Months 1,7, Tag rows for 2026-2028).",
+  "- Pre-filled examples - change them to suit your club: the Type dropdown list (set by the script; First-time setup resets it, so ask whoever maintains the script to change it), the 7 tasks on the Timeline Template (only added when that tab is empty), the \"Example …\" entries on Dropdown Options (only added when that tab is first made - replace them), Venue TBD / Sponsors TBD in empty Events rows, and the Config defaults (Public Events Days Ahead 14, Public Events Max 10, Reminder Lead Days 7, Discord Events Days Ahead 14, Semester Start Months 1,7, Tag rows for 2026-2028).",
   "p"
  ],
  [
@@ -707,6 +711,15 @@ function applyHeaderNotes_(ss) {
       if (map[h]) sh.getRange(1, map[h]).setNote(HEADER_NOTES[tabName][h]);
     });
   });
+}
+
+/** Log tab; hidden when first made (only the script writes to it). Unhiding it later is respected. */
+function getOrCreateLogTab_(ss) {
+  const isNew = !ss.getSheetByName(TAB.LOG);
+  const sh = getOrCreateTab_(ss, TAB.LOG, LOG_HEADERS);
+  // Sheets refuses to hide the last visible tab
+  if (isNew && ss.getSheets().some(o => o.getName() !== TAB.LOG && !o.isSheetHidden())) sh.hideSheet();
+  return sh;
 }
 
 function getOrCreateTab_(ss, name, headers) {
@@ -1693,7 +1706,7 @@ function flushLog_() {
   const rows = LOG_BUF_;
   LOG_BUF_ = [];
   try {
-    const sh = getOrCreateTab_(ss_(), TAB.LOG, LOG_HEADERS);
+    const sh = getOrCreateLogTab_(ss_());
     sh.setFrozenRows(1);
     const first = Math.max(sh.getLastRow(), 1) + 1;
     sh.getRange(first, 1, rows.length, LOG_HEADERS.length).setValues(rows);
