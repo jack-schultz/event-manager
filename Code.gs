@@ -48,14 +48,24 @@ const EVENT_TYPES = ['General Meeting', 'Workshop', 'Sponsored Event', 'Social',
 const DROPDOWN_HEADER_ROW = 3;
 const DROPDOWN_BANNER = "Add new entries below (DON'T REMOVE PREVIOUS VALID ENTRIES)";
 const DROPDOWN_NOTE = 'Note: the "TBD" and "No ..." options are deliberately specific, so an event created with one of them can be found (searched for) and updated properly when it changes.';
-// [heading on Dropdown Options, Events column it feeds, strict?, starting options (only written when the tab is first created),
+// [heading on Dropdown Options, Events column it feeds, strict?, starting options (written when the tab is first created,
+//  or when a list is empty / still holds only OLD_OFFICERS_EXAMPLE),
 //  keep? (set the dropdown only if the column has none, so a hand-ticked "Allow multiple selections" survives setup)]
 const DROPDOWN_LISTS = [
   ['Sponsors', 'Sponsor', true, ['Sponsors TBD', 'No Sponsors', 'Example Sponsor 1', 'Example Sponsor 2', 'Example Sponsor 3']],
   ['Locations', 'Venue', true, ['Venue TBD', 'Example Venue 1', 'Example Venue 2', 'Example Venue 3', 'Example Venue 4']],
   ['Collaborators', 'Collaborators', false, ['Collaborators TBD', 'No Collaborators', 'Example Collaborator 1', 'Example Collaborator 2', 'Example Collaborator 3']],
-  ['Officers', 'Event Officers Discord IDs', false, ['Example Name (paste their Discord user ID here)'], true],
+  ['Officers', 'Event Officers Discord IDs', false, ['John Smith (111111111111111111)', 'Jane Doe (222222222222222222)', 'Alex Lee (333333333333333333)'], true],
 ];
+// The single Officers placeholder older versions wrote; setup swaps it for the examples above.
+const OLD_OFFICERS_EXAMPLE = 'Example Name (paste their Discord user ID here)';
+// Notes on the Dropdown Options headings: what each list feeds and what is required in it. Rewritten by every First-time setup.
+const DROPDOWN_HEADING_NOTES = {
+  'Sponsors': 'Feeds the Sponsor dropdown on Events. Only values from this list are accepted. One sponsor per row.\n\nRequired: keep "Sponsors TBD" (empty Events rows start with it) and "No Sponsors".\nReplace the "Example Sponsor" rows with your real sponsors.\n\nOptional column - the script does not use Sponsor.',
+  'Locations': 'Feeds the Venue dropdown on Events. Only values from this list are accepted. One venue per row, written exactly as it should appear in docs, calendar entries and Discord ({{VENUE}} and the calendar location).\n\nRequired: keep "Venue TBD" (empty Events rows start with it).\nReplace the "Example Venue" rows with your real venues.',
+  'Collaborators': 'Feeds the Collaborators dropdown on Events. You can also type your own text there. One club / organisation per row.\n\nRequired: keep "Collaborators TBD" and "No Collaborators".\nReplace the "Example Collaborator" rows.\n\nOptional column - the script does not use Collaborators.',
+  'Officers': 'Feeds the Event Officers Discord IDs dropdown on Events. You can also paste bare IDs there. One officer per row.\n\nRequired format: Name (Discord user ID), e.g. John Smith (123456789012345678). The 15-25 digit ID in brackets is required - it is what gets @mentioned; the name is only for you.\nGet an ID in Discord: Settings > Advanced > Developer Mode on, then right-click the person > Copy User ID.\n\nThe John Smith / Jane Doe / Alex Lee rows are examples with fake IDs - replace them.',
+};
 const OFFICERS_HELP = 'Pick one or more officers from the Officers list on Dropdown Options (Name (Discord ID)), or paste Discord user IDs. To pick several: Data > Data validation > this rule > tick Allow multiple selections (once).';
 // Pre-filled into empty Events rows (rows with no event yet) by First-time setup.
 const EVENT_ROW_DEFAULTS = { 'Venue': 'Venue TBD', 'Sponsor': 'Sponsors TBD' };
@@ -217,7 +227,7 @@ function setupSheets() {
   // columns this run had to add go next to their neighbours instead of the far right (columns you moved yourself are left alone)
   EVENT_HEADERS.forEach((h, i) => { if (!before[h] && i > 0) placeColumnAfter_(events, h, EVENT_HEADERS[i - 1]); });
   const map = headerMap_(events);
-  events.getRange(2, map['Status'], 500, 1).setDataValidation(
+  setDropdown_(events.getRange(2, map['Status'], 500, 1),
     SpreadsheetApp.newDataValidation().requireValueInList(STATUS_VALUES, true).setAllowInvalid(false)
       .setHelpText('Leave blank until the event is created. Created = set by the script. Done, Cancelled or Archived stop reminders.').build());
   events.getRange(2, map['Date'], 500, 1).setNumberFormat('ddd d mmm yyyy');
@@ -258,7 +268,7 @@ function setupSheets() {
   fillTemplateCalendarDefaults_(template);
   // Discord IDs are 18-digit numbers; Sheets would round them, so these columns must be plain text
   ['Discord Users', 'Discord Roles'].forEach(h => template.getRange(2, tmap0[h], 500, 1).setNumberFormat('@'));
-  template.getRange(2, tmap0['Colour'], 200, 1).setDataValidation(
+  setDropdown_(template.getRange(2, tmap0['Colour'], 200, 1),
     SpreadsheetApp.newDataValidation().requireValueInList(COLOUR_NAMES, true).setAllowInvalid(false).build());
   template.setFrozenRows(1);
 
@@ -301,7 +311,7 @@ function setupSheets() {
   );
 }
 
-const HELP_VERSION = '2026-12-04m';
+const HELP_VERSION = '2026-12-04o';
 const HELP_LINES = [
  [
   "Club Event Manager - how to use this sheet",
@@ -600,7 +610,8 @@ const HELP_LINES = [
   "p"
  ],
  [
-  "- Dropdown Options: the lists behind the Sponsor, Venue (Locations), Collaborators and Event Officers (Officers) dropdowns. Add new entries at the bottom of a list; don't remove entries that events already use. Venue and Sponsor only accept values from their list; Collaborators and Officers also accept your own text.",
+  "- Dropdown Options: the lists behind the Sponsor, Venue (Locations), Collaborators and Event Officers (Officers) dropdowns. Add new entries at the bottom of a list; don't remove entries that events already use. Venue and Sponsor only accept values from their list; Collaborators and Officers also accept your own text. Each heading has a note saying what that list needs: keep the TBD / No entries, and write officers as Name (Discord user ID).",
+  "- Dropdown style: the script can't choose how dropdowns look. To show them as chips: select the column > Data > Data validation > click the rule > Advanced options > Display style: Chip > Done. First-time setup keeps that unless the dropdown's options change (e.g. a new script version adds a Status).",
   "p"
  ],
  [
@@ -680,7 +691,7 @@ const HELP_LINES = [
   "p"
  ],
  [
-  "- Pre-filled examples - change them to suit your club: the Type dropdown list (set by the script; First-time setup resets it, so ask whoever maintains the script to change it), the 7 tasks on the Timeline Template (only added when that tab is empty), the \"Example …\" entries on Dropdown Options (and the Officers example) (only added when that tab is first made - replace them), Venue TBD / Sponsors TBD in empty Events rows, and the Config defaults (Public Events Days Ahead 14, Public Events Max 10, Reminder Lead Days 7, Discord Events Days Ahead 14, Semester Start Months 1,7, Tag rows for 2026-2028).",
+  "- Pre-filled examples - change them to suit your club: the Type dropdown list (set by the script; First-time setup resets it, so ask whoever maintains the script to change it), the 7 tasks on the Timeline Template (only added when that tab is empty), the \"Example …\" entries and the John Smith / Jane Doe / Alex Lee officers (fake IDs) on Dropdown Options (added when that tab is first made, or to a list that is empty - replace them), Venue TBD / Sponsors TBD in empty Events rows, and the Config defaults (Public Events Days Ahead 14, Public Events Max 10, Reminder Lead Days 7, Discord Events Days Ahead 14, Semester Start Months 1,7, Tag rows for 2026-2028).",
   "p"
  ],
  [
@@ -759,6 +770,7 @@ function setupDropdownOptions_(ss) {
     [150, 260, 165, 260].forEach((w, i) => sh.setColumnWidth(i + 1, w));
     sh.setFrozenRows(DROPDOWN_HEADER_ROW);
   } else {
+    fillEmptyDropdownLists_(sh);
     const map = dropdownHeaderMap_(sh);
     DROPDOWN_LISTS.forEach(d => {
       if (map[d[0]]) return;
@@ -772,8 +784,25 @@ function setupDropdownOptions_(ss) {
       sh.getRange(DROPDOWN_HEADER_ROW, col).setValue(d[0]).setFontWeight('bold');
       map[d[0]] = col;
     });
+    fillEmptyDropdownLists_(sh);
   }
+  const map = dropdownHeaderMap_(sh);
+  DROPDOWN_LISTS.forEach(d => { if (map[d[0]]) sh.getRange(DROPDOWN_HEADER_ROW, map[d[0]]).setNote(DROPDOWN_HEADING_NOTES[d[0]]); });
   return sh;
+}
+
+/** Writes the starting options into lists that are empty, or that still hold only the old Officers placeholder. Never touches a list you've filled in. */
+function fillEmptyDropdownLists_(sh) {
+  const map = dropdownHeaderMap_(sh);
+  const rows = Math.max(sh.getLastRow() - DROPDOWN_HEADER_ROW, 1);
+  DROPDOWN_LISTS.forEach(d => {
+    const col = map[d[0]];
+    if (!col) return;
+    const vals = sh.getRange(DROPDOWN_HEADER_ROW + 1, col, rows, 1).getValues()
+      .map(r => String(r[0]).trim()).filter(v => v !== '' && v !== DROPDOWN_NOTE);
+    if (vals.length > 1 || (vals.length === 1 && vals[0] !== OLD_OFFICERS_EXAMPLE)) return;
+    sh.getRange(DROPDOWN_HEADER_ROW + 1, col, d[3].length, 1).setValues(d[3].map(v => [v]));
+  });
 }
 
 /** Headings in row DROPDOWN_HEADER_ROW of the Dropdown Options tab -> column number. */
@@ -790,7 +819,7 @@ function dropdownHeaderMap_(sh) {
 function setupEventDropdowns_(events, dropdowns) {
   const map = headerMap_(events);
   const rows = Math.max(events.getMaxRows() - 1, 1);
-  events.getRange(2, map['Type'], rows, 1).setDataValidation(
+  setDropdown_(events.getRange(2, map['Type'], rows, 1),
     SpreadsheetApp.newDataValidation().requireValueInList(EVENT_TYPES, true).setAllowInvalid(false).build());
   const dmap = dropdownHeaderMap_(dropdowns);
   const optionRows = Math.max(dropdowns.getMaxRows() - DROPDOWN_HEADER_ROW, 1);
@@ -800,8 +829,26 @@ function setupEventDropdowns_(events, dropdowns) {
     const source = dropdowns.getRange(DROPDOWN_HEADER_ROW + 1, dmap[d[0]], optionRows, 1);
     let rule = SpreadsheetApp.newDataValidation().requireValueInRange(source, true).setAllowInvalid(!d[2]);
     if (d[1] === 'Event Officers Discord IDs') rule = rule.setHelpText(OFFICERS_HELP);
-    events.getRange(2, map[d[1]], rows, 1).setDataValidation(rule.build());
+    setDropdown_(events.getRange(2, map[d[1]], rows, 1), rule.build());
   });
+}
+
+/** Sets a dropdown rule on a one-column range, unless its first and last cells already have the same rule (same options,
+ *  same strictness, same help text). Apps Script can't set a dropdown's display style, so this keeps a Chip style the
+ *  committee chose by hand: setup only replaces a rule when its options actually change. */
+function setDropdown_(range, rule) {
+  const sh = range.getSheet();
+  const last = sh.getRange(range.getRow() + range.getNumRows() - 1, range.getColumn());
+  if (sameDropdown_(range.getDataValidation(), rule) && sameDropdown_(last.getDataValidation(), rule)) return;
+  range.setDataValidation(rule);
+}
+
+function sameDropdown_(a, b) {
+  if (!a || !b) return false;
+  const key = r => JSON.stringify([String(r.getCriteriaType()), r.getAllowInvalid(), r.getHelpText() || '',
+    r.getCriteriaValues().map(v => (v && typeof v.getA1Notation === 'function') ? v.getSheet().getName() + '!' + v.getA1Notation()
+      : Array.isArray(v) ? v.map(String) : v)]);
+  return key(a) === key(b);
 }
 
 /** Colours the "<- Manual" / "Auto ->" divider columns and fills their name down every row. */

@@ -39,9 +39,10 @@ test('Officers dropdown: set on a fresh sheet, then left alone so a hand-ticked 
   const ev = h.ss.getSheetByName('Events');
   const map = h.ctx.headerMap_(ev);
   assert.ok(ev.getRange(2, map['Event Officers Discord IDs']).getDataValidation(), 'officers column has no dropdown');
-  assert.strictEqual(h.ss.getSheetByName('Dropdown Options').getRange(4, 4).getValue(), 'Example Name (paste their Discord user ID here)');
+  assert.strictEqual(h.ss.getSheetByName('Dropdown Options').getRange(4, 4).getValue(), 'John Smith (111111111111111111)');
 
-  const manual = { manual: true };            // stands for the rule after "Allow multiple selections" was ticked by hand
+  // stands for a rule changed by hand (e.g. "Allow multiple selections" ticked): different from what setup would set
+  const manual = h.ctx.SpreadsheetApp.newDataValidation().requireValueInList(['hand made'], true).build();
   ev.getRange(2, map['Event Officers Discord IDs'], 999, 1).setDataValidation(manual);
   ev.getRange(2, map['Venue'], 999, 1).setDataValidation(manual);
   h.ctx.setupSheets();
@@ -57,7 +58,7 @@ test('an existing Dropdown Options tab gets the Officers list, and the note move
   dd.getRange(4, 4).setValue(h.consts.DROPDOWN_NOTE);
   h.ctx.setupSheets();
   assert.strictEqual(dd.getRange(3, 4).getValue(), 'Officers');
-  assert.strictEqual(dd.getRange(4, 4).getValue(), '');
+  assert.strictEqual(dd.getRange(4, 4).getValue(), 'John Smith (111111111111111111)');   // empty Officers list gets the examples
   assert.strictEqual(dd.getRange(4, 5).getValue(), h.consts.DROPDOWN_NOTE);
   assert.strictEqual(dd.getRange(4, 1).getValue(), 'My Sponsor');
 });
@@ -167,4 +168,27 @@ test('Log made by the first log write is hidden too, but never as the only visib
   h2.ctx.log_('test', 'x', 'ok');
   h2.ctx.flushLog_();
   assert.strictEqual(h2.ss.getSheetByName('Log').isSheetHidden(), false);
+});
+
+test('dropdowns that already match are left alone (keeps a hand-picked Chip style); changed options are replaced', () => {
+  const h = loadCodeGs();
+  h.ctx.setupSheets();
+  const ev = h.ss.getSheetByName('Events');
+  const map = h.ctx.headerMap_(ev);
+  const cols = ['Status', 'Type', 'Venue', 'Sponsor', 'Collaborators'];
+  const before = cols.map(c => ev.getRange(2, map[c]).getDataValidation());
+  const colourBefore = h.ss.getSheetByName('Timeline Template').getRange(2, h.ctx.headerMap_(h.ss.getSheetByName('Timeline Template'))['Colour']).getDataValidation();
+  cols.forEach((c, i) => assert.ok(before[i], c + ' has no dropdown'));
+  h.ctx.setupSheets();
+  cols.forEach((c, i) => assert.strictEqual(ev.getRange(2, map[c]).getDataValidation(), before[i], c + ' rule was rebuilt'));
+  const tt = h.ss.getSheetByName('Timeline Template');
+  assert.strictEqual(tt.getRange(2, h.ctx.headerMap_(tt)['Colour']).getDataValidation(), colourBefore);
+
+  // a different option list, or a column only partly covered, gets a fresh rule
+  const old = h.ctx.SpreadsheetApp.newDataValidation().requireValueInList(['Old'], true).setAllowInvalid(false).build();
+  ev.getRange(2, map['Type'], 999, 1).setDataValidation(old);
+  ev.getRange(501, map['Status']).setDataValidation(null);
+  h.ctx.setupSheets();
+  assert.notStrictEqual(ev.getRange(2, map['Type']).getDataValidation(), old);
+  assert.ok(ev.getRange(501, map['Status']).getDataValidation(), 'Status rule not refreshed when its last cell had none');
 });

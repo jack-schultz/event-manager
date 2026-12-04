@@ -39,6 +39,18 @@ function formatDate(date, tz, pattern) {
 }
 
 /** Proxy that answers any unknown method with a function returning the proxy itself. */
+/** A DataValidationBuilder that remembers list / range criteria, strictness and help text, like the real one. */
+function newDataValidation_() {
+  const st = { type: null, values: [], allowInvalid: true, help: null };
+  const b = chain_({
+    requireValueInList: (v, show) => { st.type = 'VALUE_IN_LIST'; st.values = [v, show]; return b; },
+    requireValueInRange: (r, show) => { st.type = 'VALUE_IN_RANGE'; st.values = [r, show]; return b; },
+    setAllowInvalid: x => { st.allowInvalid = x; return b; },
+    setHelpText: t => { st.help = t; return b; },
+    build: () => ({ getCriteriaType: () => st.type, getCriteriaValues: () => st.values.slice(), getAllowInvalid: () => st.allowInvalid, getHelpText: () => st.help }),
+  });
+  return b;
+}
 function chain_(target) {
   const p = new Proxy(target, {
     get(t, k) {
@@ -93,6 +105,9 @@ class FakeRange {
   constructor(sh, r, c, nr, nc) { Object.assign(this, { sh, r, c, nr, nc }); this.p = chain_(this); }
   getRow() { return this.r; }
   getColumn() { return this.c; }
+  getNumRows() { return this.nr; }
+  getSheet() { return this.sh.p; }
+  getA1Notation() { return 'R' + this.r + 'C' + this.c + ':R' + (this.r + this.nr - 1) + 'C' + (this.c + this.nc - 1); }
   getValues() { return Array.from({ length: this.nr }, (_, i) => Array.from({ length: this.nc }, (_, j) => this.sh.cell(this.r + i, this.c + j))); }
   getValue() { return this.sh.cell(this.r, this.c); }
   setValues(v) { v.forEach((row, i) => row.forEach((x, j) => this.sh.put(this.r + i, this.c + j, x))); return this.p; }
@@ -160,7 +175,8 @@ function loadCodeGs(opts) {
       getActiveSpreadsheet: () => ss.p,
       getActiveSheet: () => (selection.sheet ? ss.getSheetByName(selection.sheet) : ss.getActiveSheet()),
       openById: () => ss.p,
-      newDataValidation: () => chain_({}),
+      newDataValidation: () => newDataValidation_(),
+      DataValidationCriteria: { VALUE_IN_LIST: 'VALUE_IN_LIST', VALUE_IN_RANGE: 'VALUE_IN_RANGE' },
     }),
     UrlFetchApp: {
       fetch: (url, req) => {
