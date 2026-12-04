@@ -73,8 +73,9 @@ Turn on **Developer Mode** (User Settings > Advanced) so you can right-click > C
 
 ### 5. Fill in the Config tab
 
-Paste the values into the **Value** column of the **Config** tab. Only **Root Folder ID** is required; each row's note
-starts with *Required* or *Optional* and says what a blank value means:
+Paste the values into the **Value** column of the **Config** tab. It is grouped into **REQUIRED** (red – only
+**Root Folder ID**), **OPTIONAL**, and **DISCORD BOT REQUIRED** (Discord events on the public server; needs the bot
+token from step 4). Each row's note says what a blank value means:
 
 | Setting | Value |
 |---|---|

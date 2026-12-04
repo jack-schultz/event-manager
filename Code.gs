@@ -137,32 +137,47 @@ const TASK_HEADERS = ['Event ID', 'Event Name', 'Task', 'Owner', 'Due Date', 'Of
 const TEMPLATE_HEADERS = ['Task', 'Offset Days', 'Owner', 'Calendar Title', 'Colour', 'Discord Users', 'Discord Roles'];
 const EXTERNAL_HEADERS = ['Date', 'Event', 'Club'];
 
-const CONFIG_KEYS = [
-  ['Root Folder ID', '', 'Required. ID of your top-level "events" folder (the long string at the end of its Drive URL). Every event gets a folder inside it.'],
-  ['Event Details Template ID', '', 'Optional. Google Doc. May contain {{EVENT_NAME}} {{DATE}} {{START_TIME}} {{END_TIME}} {{VENUE}} and {{TIMELINE}}. Blank = no Event Details doc (and no Timeline tab).'],
-  ['Slides Template ID', '', 'Optional. Google Slides. Same placeholders (except {{TIMELINE}}). Blank = no Slides.'],
-  ['Feedback Form Template ID', '', 'Optional. Google Form. Placeholders work in title and description. Blank = no feedback form.'],
-  ['Catering Order Template ID', '', 'Optional. Google Sheet copied into every event folder (ignore it if an event needs no catering). Blank = no Catering Order sheet.'],
-  ['Discord Webhook URL', '', 'Optional. Webhook of your forum channel (Channel settings > Integrations > Webhooks). Blank = no Discord posts, reminders or Tasks post.'],
-  ['Discord Server ID', '', 'Optional. Right-click your server > Copy Server ID (needs Developer Mode). Used to build thread links. Blank = no Discord Thread links.'],
-  ['Club Calendar ID', '', 'Optional. Calendar your events get added to (Calendar settings > Integrate calendar > Calendar ID). Blank = no calendar entry for the event.'],
-  ['Task Calendar ID', '', 'Optional. Calendar that gets one all-day entry per task (recommended: a separate calendar, e.g. "Club Tasks"). Blank = use the Club Calendar (both blank = no task entries).'],
-  ['Clash Calendar IDs', '', 'Optional. Comma-separated IDs of calendars to check for clashes (your club + other clubs + uni). You must be subscribed to them. Blank = only the Known External Events tab and other rows are checked.'],
-  ['Web App URL', '', 'Optional. URL of the deployed web app (Deploy > New deployment > Web app). Adds a "Mark done" link to each Discord reminder. Blank = no Mark done links.'],
-  ['Tag: Semester 1', '', 'Optional. Discord forum tag ID for events in semester 1. Create the tag in the forum channel first, then paste its ID here. Tags are applied when an event\'s post is created and cannot be changed afterwards by the script.'],
-  ['Tag: Semester 2', '', 'Optional. Discord forum tag ID applied to posts for events in semester 2.'],
-  ['Tag: 2026', '', 'Optional. Discord forum tag ID for events in 2026. Add a row named "Tag: <year>" for each new year (the script adds a blank one for you when it needs it).'],
-  ['Tag: 2027', '', 'Optional. Discord forum tag ID for events in 2027.'],
-  ['Tag: 2028', '', 'Optional. Discord forum tag ID for events in 2028.'],
-  ['Tasks Thread ID', '', 'Filled in by the script: the ID of the "Tasks" forum post (Events > Create / refresh Tasks post in Discord). Its message lists the next 20 tasks and is edited every morning around 8am. Clear this cell to have a new post made.'],
-  ['Public Events Webhook URL', '', 'Optional. Webhook of the PUBLIC channel that should list upcoming events (a normal text channel; Channel settings > Integrations > Webhooks). Used by Events > Create / refresh public events list. Blank = no public list.'],
-  ['Public Events Message ID', '', 'Filled in by the script: the ID of the public events message, which is edited every morning around 8am. Clear this cell to have a new message posted.'],
-  ['Public Events Days Ahead', '14', 'Optional (default 14). How many days ahead the public list looks (14 = the next two weeks).'],
-  ['Public Events Max', '10', 'Optional (default 10). The most events the public list shows (up to 25).'],
-  ['Reminder Lead Days', '7', 'Optional (default 7). Daily reminders list tasks due within this many days (and anything overdue).'],
-  ['Discord Events Server ID', '', 'Optional. ID of the PUBLIC Discord server where upcoming events are created as Discord events (right-click the server > Copy Server ID). Needs a Discord bot in that server with Create Events and Manage Events; its token is saved with Events > Set Discord bot token (kept in the script\'s private storage, not in this sheet). Blank = feature off.'],
-  ['Discord Events Days Ahead', '14', 'Optional (default 14). Events are created on the public Discord server once they are this many days away (14 = two weeks). Events without a Start Time are skipped.'],
+/**
+ * Config tab layout: one block per group (title row, then its settings), a blank row between groups.
+ * Setup rebuilds the tab in this order every time, keeping every value (see layoutConfig_).
+ */
+const CONFIG_GROUPS = [
+  { title: 'REQUIRED', background: '#cc0000', rowBackground: '#f4cccc',
+    note: 'Nothing can be created until these are filled in.', keys: [
+    ['Root Folder ID', '', 'Required. ID of your top-level "events" folder (the long string at the end of its Drive URL). Every event gets a folder inside it.'],
+  ] },
+  { title: 'OPTIONAL', background: '#666666', rowBackground: null,
+    note: 'Leave any of these blank to skip that part. Each note says what a blank value means.', keys: [
+    ['Event Details Template ID', '', 'Optional. Google Doc. May contain {{EVENT_NAME}} {{DATE}} {{START_TIME}} {{END_TIME}} {{VENUE}} and {{TIMELINE}}. Blank = no Event Details doc (and no Timeline tab).'],
+    ['Slides Template ID', '', 'Optional. Google Slides. Same placeholders (except {{TIMELINE}}). Blank = no Slides.'],
+    ['Feedback Form Template ID', '', 'Optional. Google Form. Placeholders work in title and description. Blank = no feedback form.'],
+    ['Catering Order Template ID', '', 'Optional. Google Sheet copied into every event folder (ignore it if an event needs no catering). Blank = no Catering Order sheet.'],
+    ['Discord Webhook URL', '', 'Optional. Webhook of your forum channel (Channel settings > Integrations > Webhooks). Blank = no Discord posts, reminders or Tasks post.'],
+    ['Discord Server ID', '', 'Optional. Right-click your server > Copy Server ID (needs Developer Mode). Used to build thread links. Blank = no Discord Thread links.'],
+    ['Club Calendar ID', '', 'Optional. Calendar your events get added to (Calendar settings > Integrate calendar > Calendar ID). Blank = no calendar entry for the event.'],
+    ['Task Calendar ID', '', 'Optional. Calendar that gets one all-day entry per task (recommended: a separate calendar, e.g. "Club Tasks"). Blank = use the Club Calendar (both blank = no task entries).'],
+    ['Clash Calendar IDs', '', 'Optional. Comma-separated IDs of calendars to check for clashes (your club + other clubs + uni). You must be subscribed to them. Blank = only the Known External Events tab and other rows are checked.'],
+    ['Web App URL', '', 'Optional. URL of the deployed web app (Deploy > New deployment > Web app). Adds a "Mark done" link to each Discord reminder. Blank = no Mark done links.'],
+    ['Tag: Semester 1', '', 'Optional. Discord forum tag ID for events in semester 1. Create the tag in the forum channel first, then paste its ID here. Tags are applied when an event\'s post is created and cannot be changed afterwards by the script.'],
+    ['Tag: Semester 2', '', 'Optional. Discord forum tag ID applied to posts for events in semester 2.'],
+    ['Tag: 2026', '', 'Optional. Discord forum tag ID for events in 2026. Add a row named "Tag: <year>" for each new year (the script adds a blank one for you when it needs it).'],
+    ['Tag: 2027', '', 'Optional. Discord forum tag ID for events in 2027.'],
+    ['Tag: 2028', '', 'Optional. Discord forum tag ID for events in 2028.'],
+    ['Tasks Thread ID', '', 'Filled in by the script: the ID of the "Tasks" forum post (Events > Create / refresh Tasks post in Discord). Its message lists the next 20 tasks and is edited every morning around 8am. Clear this cell to have a new post made.'],
+    ['Public Events Webhook URL', '', 'Optional. Webhook of the PUBLIC channel that should list upcoming events (a normal text channel; Channel settings > Integrations > Webhooks). Used by Events > Create / refresh public events list. Blank = no public list.'],
+    ['Public Events Message ID', '', 'Filled in by the script: the ID of the public events message, which is edited every morning around 8am. Clear this cell to have a new message posted.'],
+    ['Public Events Days Ahead', '14', 'Optional (default 14). How many days ahead the public list looks (14 = the next two weeks).'],
+    ['Public Events Max', '10', 'Optional (default 10). The most events the public list shows (up to 25).'],
+    ['Reminder Lead Days', '7', 'Optional (default 7). Daily reminders list tasks due within this many days (and anything overdue).'],
+  ] },
+  { title: 'DISCORD BOT REQUIRED', background: '#5865f2', rowBackground: null,
+    note: 'Optional, and these only work with a Discord bot. Create one (Discord Developer Portal > New Application > Bot > Reset Token), add it to your public server with Create Events and Manage Events, then save its token with Events > Set Discord bot token. The token is kept in the script\'s private storage, never in this sheet.', keys: [
+    ['Discord Events Server ID', '', 'Optional. ID of the PUBLIC Discord server where upcoming events are created as Discord events (right-click the server > Copy Server ID). Needs a Discord bot in that server with Create Events and Manage Events; its token is saved with Events > Set Discord bot token (kept in the script\'s private storage, not in this sheet). Blank = feature off.'],
+    ['Discord Events Days Ahead', '14', 'Optional (default 14). Events are created on the public Discord server once they are this many days away (14 = two weeks). Events without a Start Time are skipped.'],
+  ] },
 ];
+const CONFIG_KEYS = [].concat(...CONFIG_GROUPS.map(g => g.keys));
+const CONFIG_TITLES = CONFIG_GROUPS.map(g => g.title);
 
 // ---------------------------------------------------------------- menu
 
@@ -262,21 +277,13 @@ function setupSheets() {
   let config = ss.getSheetByName(TAB.CONFIG);
   if (!config) {
     config = ss.insertSheet(TAB.CONFIG);
-    config.getRange(1, 1, 1, 3).setValues([['Setting', 'Value', 'Notes']]).setFontWeight('bold');
-    config.getRange(2, 1, CONFIG_KEYS.length, 3).setValues(CONFIG_KEYS);
     config.setColumnWidth(1, 220);
     config.setColumnWidth(2, 380);
     config.setColumnWidth(3, 600);
     config.setFrozenRows(1);
-  } else {
-    // add any settings introduced by newer versions of the script, and refresh the wording of the notes column (values are never touched)
-    const have = config.getRange(1, 1, Math.max(config.getLastRow(), 1), 1).getValues().map(r => String(r[0]).trim());
-    CONFIG_KEYS.forEach(k => {
-      const at = have.indexOf(k[0]);
-      if (at < 0) config.appendRow(k); else config.getRange(at + 1, 3).setValue(k[2]);
-    });
   }
-  config.getRange(2, 2, Math.max(config.getMaxRows() - 1, 1), 1).setNumberFormat('@'); // tag IDs are 18-digit numbers; Sheets would round them
+  // groups the settings, adds any introduced by newer versions and refreshes the notes (values are never changed)
+  layoutConfig_(config);
 
   createHelpTab_(ss);
   applyHeaderNotes_(ss);
@@ -291,7 +298,7 @@ function setupSheets() {
   );
 }
 
-const HELP_VERSION = '2026-12-04f';
+const HELP_VERSION = '2026-12-04g';
 const HELP_LINES = [
  [
   "Club Event Manager - how to use this sheet",
@@ -314,7 +321,7 @@ const HELP_LINES = [
   "p"
  ],
  [
-  "2. Config tab: only the root Drive folder ID is required. Everything else is optional - fill in what you use (template IDs, Discord webhook URL and server ID, calendar IDs, Discord forum tag IDs). Each row's note starts with Required or Optional, says where to find the value and what happens if it is blank.",
+  "2. Config tab: settings are grouped. REQUIRED (red) is only the root Drive folder ID. OPTIONAL is everything you can leave blank - fill in what you use (template IDs, Discord webhook URL and server ID, calendar IDs, Discord forum tag IDs). DISCORD BOT REQUIRED is for Discord events on the public server: it needs a Discord bot, whose token you save with Events > Set Discord bot token. Each row's note says where to find the value and what happens if it is blank. First-time setup puts the rows back in their groups and never changes your values.",
   "p"
  ],
  [
@@ -602,7 +609,7 @@ const HELP_LINES = [
   "p"
  ],
  [
-  "- Config: folder, template, Discord, calendar and forum-tag settings (each row has a note). Add a \"Tag: <year>\" row for each new year.",
+  "- Config: folder, template, Discord, calendar and forum-tag settings, grouped into REQUIRED, OPTIONAL and DISCORD BOT REQUIRED (each row has a note). Add a \"Tag: <year>\" row for each new year.",
   "p"
  ],
  [
@@ -2649,12 +2656,64 @@ function selectedEvent_() {
   return { sheet: sheet, row: row, map: map, ev: ev, cfg: getConfig_() };
 }
 
+/**
+ * Rebuilds the Config tab as CONFIG_GROUPS: a coloured title row per group, its settings, a blank row between groups.
+ * Every existing value is kept. Settings the script doesn't know (e.g. "Tag: 2029", or rows you added) are kept too:
+ * extra Tag rows go after the other Tag rows, anything else at the end of the OPTIONAL group.
+ */
+function layoutConfig_(sh) {
+  const last = sh.getLastRow();
+  const old = last > 1 ? sh.getRange(2, 1, last - 1, 3).getValues() : [];
+  const known = {};
+  CONFIG_KEYS.forEach(k => { known[k[0]] = true; });
+  const values = {}, extraTags = [], extras = [];
+  old.forEach(r => {
+    const key = String(r[0]).trim();
+    if (!key && String(r[1]) === '' && String(r[2]) === '') return;           // blank spacer row
+    if (CONFIG_TITLES.indexOf(key) >= 0) return;                              // group title row
+    if (key && known[key]) { if (!(key in values) || values[key] === '') values[key] = r[1]; return; }
+    (/^Tag: /.test(key) ? extraTags : extras).push([key, r[1], r[2]]);
+  });
+
+  const rows = [['Setting', 'Value', 'Notes']];
+  const styles = [];                                                          // [rowIndex, background, isTitle]
+  CONFIG_GROUPS.forEach((g, gi) => {
+    if (gi > 0) rows.push(['', '', '']);
+    styles.push([rows.length, g.background, true]);
+    rows.push([g.title, '', g.note]);
+    let keys = g.keys.map(k => [k[0], k[0] in values ? values[k[0]] : k[1], k[2]]);
+    if (g.title === 'OPTIONAL') {
+      let lastTag = -1;
+      keys.forEach((k, i) => { if (/^Tag: /.test(k[0])) lastTag = i; });
+      keys.splice(lastTag + 1, 0, ...extraTags);
+      keys = keys.concat(extras);
+    }
+    keys.forEach(k => {
+      if (g.rowBackground) styles.push([rows.length, g.rowBackground, false]);
+      rows.push(k);
+    });
+  });
+
+  sh.getRange(1, 1, Math.max(last, rows.length), 3).clear();
+  sh.getRange(2, 2, Math.max(sh.getMaxRows() - 1, 1), 1).setNumberFormat('@'); // 18-digit IDs: Sheets would round them
+  sh.getRange(1, 1, rows.length, 3).setValues(rows.map(r => r.map(v => (v === null || v === undefined) ? '' : String(v))));
+  sh.getRange(1, 1, 1, 3).setFontWeight('bold');
+  sh.getRange(1, 1, rows.length, 3).setVerticalAlignment('top').setWrap(true);
+  styles.forEach(st => {
+    const r = sh.getRange(st[0] + 1, 1, 1, 3).setBackground(st[1]);
+    if (st[2]) r.setFontColor('#ffffff').setFontWeight('bold');
+  });
+}
+
 function getConfig_() {
   const sh = ss_().getSheetByName(TAB.CONFIG);
   if (!sh) throw new Error('Config tab not found. Run Events > First-time setup.');
   const cfg = {};
   if (sh.getLastRow() > 1) {
-    sh.getRange(2, 1, sh.getLastRow() - 1, 2).getValues().forEach(r => { if (r[0]) cfg[String(r[0]).trim()] = String(r[1]).trim(); });
+    sh.getRange(2, 1, sh.getLastRow() - 1, 2).getValues().forEach(r => {
+      const k = String(r[0]).trim();
+      if (k && CONFIG_TITLES.indexOf(k) < 0) cfg[k] = String(r[1]).trim();
+    });
   }
   return cfg;
 }
@@ -3055,10 +3114,12 @@ function tagLabelsFor_(ev) {
 function addConfigTagRows_(labels) {
   const sh = ss_().getSheetByName(TAB.CONFIG);
   const have = sh.getRange(1, 1, Math.max(sh.getLastRow(), 1), 1).getValues().map(r => String(r[0]).trim());
+  let added = false;
   labels.forEach(l => {
     const key = 'Tag: ' + l;
     if (have.indexOf(key) >= 0) return;
     sh.appendRow([key, '', 'Optional. Discord forum tag ID. Create a tag named "' + l + '" in the forum channel, then paste its ID here.']);
-    sh.getRange(sh.getLastRow(), 2).setNumberFormat('@');
+    added = true;
   });
+  if (added) layoutConfig_(sh);                                               // moves the new rows up next to the other Tag rows
 }

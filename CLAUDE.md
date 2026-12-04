@@ -51,7 +51,9 @@ Type, Sponsor, Collaborators, Notes / Comments) and green divider columns "<- Ma
 - Discord IDs are 18 digits: columns/cells must be **Plain text** (`'@'`). Parse with `idsFrom_`.
 - Only **Root Folder ID** is required; everything else is optional (blank = that part is skipped). Config notes start with
   `Required.`, `Optional.`/`Optional (default N).` or `Filled in by the script` (tested).
-- New settings go in `CONFIG_KEYS`; setup adds missing rows and refreshes notes but never overwrites values.
+- New settings go in the right group of `CONFIG_GROUPS` (REQUIRED red / OPTIONAL / DISCORD BOT REQUIRED; `CONFIG_KEYS` is
+  derived). `layoutConfig_` (setup, and after `addConfigTagRows_`) rebuilds the Config tab in group order with a coloured
+  title row per group and a blank row between, keeping every value and unknown rows; `getConfig_` ignores title rows.
   Script-written config values use `setConfigValue_`.
 - All Discord HTTP goes through `discordFetch_` (429 retry_after, optional 5xx retry for safe requests, pacing).
   Rate-limitable Google calls use `retry_` (create-like calls retry only on explicit rate-limit messages).

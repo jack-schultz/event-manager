@@ -56,3 +56,52 @@ test('setup on an older sheet adds new columns in place, fixes the typo, and lea
   assert.strictEqual(ev.getRange(3, map['Venue']).getValue(), 'Venue TBD');
   assert.ok(ss.getSheetByName('Dropdown Options'));
 });
+
+test('Config is laid out in REQUIRED / OPTIONAL / DISCORD BOT REQUIRED groups and keeps every value', () => {
+  const h = loadCodeGs();
+  // an older, flat Config tab with values, a script-added tag row and a row the user added
+  const cfg = h.ss.insertSheet('Config');
+  cfg.getRange(1, 1, 1, 3).setValues([['Setting', 'Value', 'Notes']]);
+  cfg.appendRow(['Discord Events Server ID', '999999999999999999', 'old note']);
+  cfg.appendRow(['Root Folder ID', 'ROOT', 'old note']);
+  cfg.appendRow(['Tag: 2029', '123456789012345678', 'Discord forum tag ID.']);
+  cfg.appendRow(['My own setting', 'keep me', 'mine']);
+  cfg.appendRow(['Reminder Lead Days', '3', '']);
+  h.ctx.setupSheets();
+
+  const rows = () => cfg.getRange(1, 1, cfg.getLastRow(), 3).getValues().map(r => r.map(String));
+  const first = rows();
+  const col = first.map(r => r[0]);
+  const groups = h.consts.CONFIG_GROUPS;
+  assert.strictEqual(col[1], 'REQUIRED');
+  assert.strictEqual(col[2], 'Root Folder ID');
+  assert.strictEqual(col[3], '', 'blank row between groups');
+  assert.strictEqual(col[4], 'OPTIONAL');
+  const botAt = col.indexOf('DISCORD BOT REQUIRED');
+  assert.strictEqual(col[botAt - 1], '');
+  assert.match(first[botAt][2], /Events > Set Discord bot token/);
+  assert.deepStrictEqual(col.slice(botAt + 1), Array.from(groups[2].keys.map(k => k[0])));
+  // every known setting appears exactly once, in its group
+  h.consts.CONFIG_KEYS.forEach(k => assert.strictEqual(col.filter(c => c === k[0]).length, 1, k[0]));
+  // extra Tag row sits after the other Tag rows; unknown rows go at the end of OPTIONAL
+  assert.strictEqual(col.indexOf('Tag: 2029'), col.indexOf('Tag: 2028') + 1);
+  assert.strictEqual(col.indexOf('My own setting'), botAt - 2);
+
+  const c = h.ctx.getConfig_();
+  assert.strictEqual(c['Root Folder ID'], 'ROOT');
+  assert.strictEqual(c['Discord Events Server ID'], '999999999999999999');
+  assert.strictEqual(c['Tag: 2029'], '123456789012345678');
+  assert.strictEqual(c['My own setting'], 'keep me');
+  assert.strictEqual(c['Reminder Lead Days'], '3', 'existing values win over defaults');
+  assert.strictEqual(c['Public Events Max'], '10', 'new settings get their default');
+  assert.ok(!('REQUIRED' in c) && !('OPTIONAL' in c) && !('DISCORD BOT REQUIRED' in c));
+  assert.match(first[col.indexOf('Discord Events Server ID')][2], /^Optional\./, 'notes are refreshed');
+
+  // running setup again changes nothing; a new tag row is moved up into the Tag rows
+  h.ctx.setupSheets();
+  assert.deepStrictEqual(rows(), first);
+  h.ctx.addConfigTagRows_(['2030']);
+  const col2 = rows().map(r => r[0]);
+  assert.strictEqual(col2.indexOf('Tag: 2030'), col2.indexOf('Tag: 2029') + 1);
+  assert.strictEqual(col2[col2.length - 1], 'Discord Events Days Ahead');
+});
