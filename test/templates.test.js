@@ -233,7 +233,7 @@ test('the forum post timeline has a Mark done link per task, and Update strikes 
   assert.ok(rows.length > 0, 'template tasks were added');
   const post = s.h.fetches.find(f => f.method === 'post' && f.payload && f.payload.thread_name);
   rows.forEach(r => assert.ok(post.payload.content.includes(
-    '[✅ Mark done](<https://script.google.com/macros/s/XYZ/exec?t=' + r[m['Task ID'] - 1] + '>)'), 'link for ' + r[m['Task'] - 1]));
+    '[Mark done](<https://script.google.com/macros/s/XYZ/exec?t=' + r[m['Task ID'] - 1] + '>)'), 'link for ' + r[m['Task'] - 1]));
 
   tasks.getRange(2, m['Done']).setValue(true);
   s.add({ 'Venue': 'Library' });

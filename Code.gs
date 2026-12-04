@@ -1693,7 +1693,7 @@ function sendDueRemindersNow_() {
       const when = days < 0 ? '**OVERDUE** by ' + (-days) + 'd' : days === 0 ? '**due today**' : 'due in ' + days + 'd';
       const ping = t.users.map(u => '<@' + u + '>').concat(t.roles.map(r => '<@&' + r + '>')).join(' ');
       const link = base
-        ? ' — [✅ Mark done](' + base + (base.indexOf('?') >= 0 ? '&' : '?') + 't=' + t.taskId + ')'
+        ? ' — [Mark done](' + base + (base.indexOf('?') >= 0 ? '&' : '?') + 't=' + t.taskId + ')'
         : ' — [open in sheet](' + tabLink + '&range=' + colLetter_(tmap['Done']) + t.row + ')';
       return {
         line: '• ' + t.task + (t.owner ? ' (' + t.owner + ')' : '') + ' — ' + fmt_(t.due, 'EEE d MMM') + ', ' + when + (ping ? ' — ' + ping : '') + link,
@@ -2224,7 +2224,7 @@ function buildTasksPayload_(cfg) {
     const ev = (cfg['Discord Server ID'] && t.thread)
       ? '[' + t.event + '](https://discord.com/channels/' + cfg['Discord Server ID'] + '/' + t.thread + ')' : t.event;
     const who = [t.owner ? String(t.owner) : ''].concat(t.users.map(u => '<@' + u + '>'), t.roles.map(r => '<@&' + r + '>')).filter(Boolean).join(' ');
-    return '**' + t.task + '** — ' + ev + '\n' + fmt_(t.due, 'EEE d MMM') + ' (' + when + ')' + (who ? ' · ' + who : '') + ' · [✅ Mark done](' + t.done + ')';
+    return '**' + t.task + '** — ' + ev + '\n' + fmt_(t.due, 'EEE d MMM') + ' (' + when + ')' + (who ? ' · ' + who : '') + ' · [Mark done](' + t.done + ')';
   };
   const total = all.length + (all.undated || 0);   // every unticked task on events that are still running
   let shown = all.slice(0, TASKS_POST_LIMIT);
@@ -2802,7 +2802,7 @@ function buildDiscordContent_(ev, name, links, timeline, roles, base) {
     if (t.done) return '• ✅ ~~' + text + '~~';
     const marker = t.due instanceof Date && t.due < today ? '⚠️' : '⬜';
     const url = withLinks ? markDoneUrl_(base, t.taskId) : '';
-    return '• ' + marker + ' ' + text + (url ? ' — [✅ Mark done](<' + url + '>)' : '');
+    return '• ' + marker + ' ' + text + (url ? ' — [Mark done](<' + url + '>)' : '');
   });
   const full = lines.concat(timelineLines(true)).join('\n');
   return (full.length <= 2000 ? full : lines.concat(timelineLines(false)).join('\n')).slice(0, 2000);
@@ -3315,7 +3315,7 @@ function taskCalDescription_(cfg, taskName, owner, eventName, folderUrl, taskId)
   if (owner) lines.push('Owner: ' + esc_(owner));
   const links = [];
   const base = webAppBase_(cfg);
-  if (base && taskId) links.push('<a href="' + esc_(base + (base.indexOf('?') >= 0 ? '&' : '?') + 't=' + taskId) + '">✅ Mark done</a>');
+  if (base && taskId) links.push('<a href="' + esc_(base + (base.indexOf('?') >= 0 ? '&' : '?') + 't=' + taskId) + '">Mark done</a>');
   if (folderUrl) links.push('<a href="' + esc_(folderUrl) + '">📁 Event folder</a>');
   if (links.length) lines.push(links.join(' &nbsp;|&nbsp; '));
   return lines.join('<br>');

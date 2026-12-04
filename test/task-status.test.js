@@ -56,8 +56,8 @@ test('timeline shows done / overdue / open markers and a progress count', () => 
   assert.match(text, /\*\*Timeline\*\* \(1\/4 done\)/);
   assert.match(text, /• ✅ ~~.*Old done~~/);
   assert.doesNotMatch(text, /t=a\b/);
-  assert.match(text, /• ⚠️ .*Late — \[✅ Mark done\]\(<https:\/\/x\/exec\?t=b>\)/);
-  assert.match(text, /• ⬜ .*Today — \[✅ Mark done\]/, 'due today is open, not overdue');
+  assert.match(text, /• ⚠️ .*Late — \[Mark done\]\(<https:\/\/x\/exec\?t=b>\)/);
+  assert.match(text, /• ⬜ .*Today — \[Mark done\]/, 'due today is open, not overdue');
   assert.match(text, /• ⬜ .*Later/);
   assert.doesNotMatch(text, /❌/);
   assert.match(ctx.buildDiscordContent_(EV, 'Quiz', {}, [], []), /\*\*Timeline\*\*$/, 'no count without tasks');
