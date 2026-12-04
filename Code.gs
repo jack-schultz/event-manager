@@ -31,10 +31,10 @@ const TAB = {
 
 const EVENT_HEADERS = [
   'Event Name', 'Date', 'Start Time', 'End Time', 'Venue', 'Event Officers Discord IDs',
-  'Semester (optional)', 'Status',
+  'Semester (optional)', 'Status', 'Public Description',
   'Folder', 'Event Details', 'Slides', 'Catering Order', 'Feedback Form', 'Discord Thread',
-  'Event ID', 'Thread ID', 'Calendar Event ID',
-  'Applied Date', 'Applied Start', 'Applied End', 'Applied Venue', 'Applied Officers', 'Update Progress',
+  'Event ID', 'Thread ID', 'Calendar Event ID', 'Discord Event ID',
+  'Applied Date', 'Applied Start', 'Applied End', 'Applied Venue', 'Applied Officers', 'Update Progress', 'Applied Discord Event',
 ];
 // Blank = not created yet. The script sets "Created"; the rest are chosen by hand. Done, Cancelled and Archived stop reminders.
 const STATUS_VALUES = ['Created', 'Done', 'Cancelled', 'Archived'];
@@ -47,7 +47,8 @@ const HEADER_NOTES = {
   "Venue": "Used as {{VENUE}} and as the calendar location. Changed later? Run Update selected event.",
   "Event Officers Discord IDs": "Discord user IDs of the officers organising this event, separated by commas (can be blank; the first 10 are used). They are @mentioned in every Discord notification for the event. Keep this column as Plain text. After changing it, run Update selected event to announce who was added or removed. (Discord: turn on Developer Mode, right-click a person > Copy User ID.)",
   "Semester (optional)": "Leave blank for the default (Jan-Jun = semester 1, Jul-Dec = semester 2). Type 1 or 2 to override. Decides the Sem folder and the Discord semester tag. Changed later? Run Update selected event to move the folder.",
-  "Status": "Leave blank until the event is created - the script then sets Created. Choose Done, Cancelled or Archived to stop its Discord reminders (nothing is deleted).",
+  "Status": "Leave blank until the event is created - the script then sets Created. Choose Done, Cancelled or Archived to stop its Discord reminders (no files are deleted). Cancelled also deletes its event on the public Discord server (at the next 8am run, or use Events > Sync Discord events now).",
+  "Public Description": "Optional. Shown as the description of the event on the PUBLIC Discord server (up to 1000 characters). Write it for the public - never put internal links here. Changes are sent at the next 8am run, or use Events > Sync Discord events now / Update selected event.",
   "Folder": "Filled in by the script: link to the event's Drive folder.",
   "Event Details": "Filled in by the script: link to the Event Details doc (its Timeline tab lists every task).",
   "Slides": "Filled in by the script: link to the event's Slides.",
@@ -57,12 +58,14 @@ const HEADER_NOTES = {
   "Event ID": "Filled in by the script (the Drive folder's ID). Don't edit - everything else is matched to the event with it.",
   "Thread ID": "Filled in by the script (the Discord post's ID). Don't edit.",
   "Calendar Event ID": "Filled in by the script (the event's calendar entry). Don't edit.",
+  "Discord Event ID": "Filled in by the script: the event on the public Discord server (made once the event is within Config > Discord Events Days Ahead). Don't edit. Clear it only if you deleted that Discord event by hand and want a new one made.",
   "Applied Date": "Hidden. Remembers the exact text written into the documents so Update can swap it reliably. Don't edit.",
   "Applied Start": "Hidden. Remembers the exact text written into the documents so Update can swap it reliably. Don't edit.",
   "Applied End": "Hidden. Remembers the exact text written into the documents so Update can swap it reliably. Don't edit.",
   "Applied Venue": "Hidden. Remembers the exact text written into the documents so Update can swap it reliably. Don't edit.",
   "Applied Officers": "Hidden. Remembers the officers last announced in Discord, so Update can say who was added or removed. Don't edit.",
-  "Update Progress": "Hidden. If an Update only half-finished, this remembers which steps already worked so running Update again doesn't repeat them. Cleared when an Update finishes cleanly. Don't edit."
+  "Update Progress": "Hidden. If an Update only half-finished, this remembers which steps already worked so running Update again doesn't repeat them. Cleared when an Update finishes cleanly. Don't edit.",
+  "Applied Discord Event": "Hidden. Remembers what was last sent to the public Discord event, so it is only edited when something changed. Don't edit."
  },
  "Tasks": {
   "Event ID": "Which event the task belongs to. Don't edit.",
@@ -103,7 +106,7 @@ const HEADER_NOTES = {
   "Club": "Who runs it (optional)."
  }
 };
-const APPLIED_HEADERS = ['Applied Date', 'Applied Start', 'Applied End', 'Applied Venue', 'Applied Officers', 'Update Progress'];
+const APPLIED_HEADERS = ['Applied Date', 'Applied Start', 'Applied End', 'Applied Venue', 'Applied Officers', 'Update Progress', 'Applied Discord Event'];
 const LOG_HEADERS = ['Time', 'Who', 'Action', 'Event', 'Step', 'Result', 'Detail'];
 const TASK_HEADERS = ['Event ID', 'Event Name', 'Task', 'Owner', 'Due Date', 'Offset Days', 'Done', 'Task ID', 'Calendar Title', 'Colour', 'Calendar Event ID', 'Done By', 'Done At', 'Done By Email', 'Discord Users', 'Discord Roles'];
 const TEMPLATE_HEADERS = ['Task', 'Offset Days', 'Owner', 'Calendar Title', 'Colour', 'Discord Users', 'Discord Roles'];
@@ -132,6 +135,8 @@ const CONFIG_KEYS = [
   ['Public Events Days Ahead', '14', 'How many days ahead the public list looks (14 = the next two weeks).'],
   ['Public Events Max', '10', 'The most events the public list shows (up to 25).'],
   ['Reminder Lead Days', '7', 'Daily reminders list tasks due within this many days (and anything overdue)'],
+  ['Discord Events Server ID', '', 'Optional. ID of the PUBLIC Discord server where upcoming events are created as Discord events (right-click the server > Copy Server ID). Needs a Discord bot in that server with Create Events and Manage Events; its token is saved with Events > Set Discord bot token (kept in the script\'s private storage, not in this sheet). Blank = feature off.'],
+  ['Discord Events Days Ahead', '14', 'Events are created on the public Discord server once they are this many days away (14 = two weeks). Events without a Start Time are skipped.'],
 ];
 
 // ---------------------------------------------------------------- menu
@@ -148,6 +153,8 @@ function onOpen() {
     .addItem('Install daily reminders (8am)', 'installDailyReminders')
     .addItem('Create / refresh Tasks post in Discord', 'createOrRefreshTasksPost')
     .addItem('Create / refresh public events list', 'createOrRefreshPublicEvents')
+    .addItem('Sync Discord events now', 'syncDiscordEventsNow')
+    .addItem('Set Discord bot token', 'setDiscordBotToken')
     .addSeparator()
     .addItem('First-time setup', 'setupSheets')
     .addToUi();
@@ -168,9 +175,11 @@ function setupSheets() {
   events.getRange(2, map['Start Time'], 500, 2).setNumberFormat('h:mm am/pm');
   ensureEventColumns_(events);
   placeOfficersColumn_(events);
+  placeColumnAfter_(events, 'Public Description', 'Status');
   {
-    const oc = headerMap_(events)['Event Officers Discord IDs'];
-    events.getRange(2, oc, Math.max(events.getMaxRows() - 1, 1), 1).setNumberFormat('@'); // IDs are 18 digits; Sheets would round numbers
+    ['Event Officers Discord IDs', 'Discord Event ID'].forEach(h => {      // IDs are 18 digits; Sheets would round numbers
+      events.getRange(2, headerMap_(events)[h], Math.max(events.getMaxRows() - 1, 1), 1).setNumberFormat('@');
+    });
   }
   APPLIED_HEADERS.forEach(h => {
     const c = headerMap_(events)[h];
@@ -249,7 +258,7 @@ function setupSheets() {
   );
 }
 
-const HELP_VERSION = '2026-12-04c';
+const HELP_VERSION = '2026-12-04d';
 const HELP_LINES = [
  [
   "Club Event Manager - how to use this sheet",
@@ -372,6 +381,18 @@ const HELP_LINES = [
   "p"
  ],
  [
+  "- Discord events on the public server: each upcoming event (Status Created, within Config > Discord Events Days Ahead, 14 by default) gets a Discord event on your PUBLIC server, showing its name, time, venue as the location, and the Public Description column (optional - write it for the public, never put internal links there). Events without a Start Time are skipped (and logged) until you fill one in.",
+  "p"
+ ],
+ [
+  "- Setting it up (once): 1) discord.com/developers > New Application > Bot > Reset Token and copy it. 2) OAuth2 > URL Generator: tick bot, then the permissions Create Events and Manage Events; open the link and add the bot to the public server. 3) Events > Set Discord bot token and paste the token (it is kept in the script's private storage, not in this sheet). 4) Paste the public server's ID into Config > Discord Events Server ID. 5) Events > Sync Discord events now. The bot never needs to be online.",
+  "p"
+ ],
+ [
+  "- After that the 8am job creates Discord events as they come within range, edits them when the name, date, time, venue or Public Description changes, and deletes them when you set Status to Cancelled or use Delete selected event. Create and Update selected event do the same straight away for their row; Sync Discord events now does it for every row. The Discord Event ID column links each row to its Discord event. If you delete a row by hand (not with Delete selected event), delete its Discord event by hand too. Every action is recorded on the Log tab as \"discord events\".",
+  "p"
+ ],
+ [
   "- Tasks post: Events > Create / refresh Tasks post in Discord makes a forum post called \"Tasks\" (once). Its message lists the next 20 outstanding tasks across all events, soonest first, with the event, owner, who to ping, and a Mark done link. The daily 8am job edits that message (no new notifications, nobody is pinged by it). The post's ID is kept in Config > Tasks Thread ID. If your forum requires a tag on every post, create the post by hand once instead: tag it, copy its ID and paste it into that Config cell.",
   "p"
  ],
@@ -412,7 +433,7 @@ const HELP_LINES = [
   "p"
  ],
  [
-  "- Status is a dropdown. Leave it blank until the event is created (the script then sets Created). Choose Done, Cancelled or Archived to stop an event's reminders without deleting anything.",
+  "- Status is a dropdown. Leave it blank until the event is created (the script then sets Created). Choose Done, Cancelled or Archived to stop an event's reminders without deleting any files. Cancelled also removes its event from the public Discord server.",
   "p"
  ],
  [
@@ -496,11 +517,19 @@ const HELP_LINES = [
   "p"
  ],
  [
-  "- Install daily reminders (8am): turn on the daily reminders (this also refreshes the Tasks post).",
+  "- Install daily reminders (8am): turn on the daily reminders (this also refreshes the Tasks post, the public events list and the public Discord events).",
   "p"
  ],
  [
   "- Create / refresh public events list: post the public upcoming-events message if it doesn't exist, or update it now.",
+  "p"
+ ],
+ [
+  "- Sync Discord events now: create, update or delete the events on the public Discord server for every row now (the 8am job also does this).",
+  "p"
+ ],
+ [
+  "- Set Discord bot token: save (or remove, by leaving it blank) the bot token used for the public server's Discord events.",
   "p"
  ],
  [
@@ -520,7 +549,7 @@ const HELP_LINES = [
   "h2"
  ],
  [
-  "- Events: one row per event. You fill in Event Name, Date, Start Time, End Time, Venue, Event Officers Discord IDs and optionally Semester. Status is a dropdown. The rest is filled in by the script - leave the ID columns alone. The hidden \"Applied …\" columns are the script's memory of what it last set up; don't edit them.",
+  "- Events: one row per event. You fill in Event Name, Date, Start Time, End Time, Venue, Event Officers Discord IDs and optionally Semester and Public Description. Status is a dropdown. The rest is filled in by the script - leave the ID columns alone. The hidden \"Applied …\" columns are the script's memory of what it last set up; don't edit them.",
   "p"
  ],
  [
@@ -767,7 +796,22 @@ function createSelectedEvent() {
     }
 
     set_(sheet, row, map, 'Status', 'Created');
-    log_('create', name, '', discordNote || calNote ? 'ok with problems' : 'ok', (discordNote + calNote).trim());
+    ev['Status'] = 'Created';
+
+    // public Discord event (only if the event is already within Config > Discord Events Days Ahead; otherwise the 8am job makes it)
+    if (discordEventsOn_(cfg)) {
+      try {
+        const out = syncDiscordEventRow_(cfg, sheet, row, map, ev);
+        if (out.kind === 'created') discordNote += '\n\n' + out.line.slice(2);
+        else if (out.kind === 'skipped') discordNote += '\n\nNo public Discord event: ' + out.line.replace(/^.*skipped - /, '');
+        if (out.kind !== 'none') log_('discord events', name, out.kind, out.kind === 'skipped' ? 'skipped' : 'ok', out.line);
+      } catch (e) {
+        discordNote += '\n\nThe public Discord event failed: ' + e.message;
+        log_('discord events', name, '', 'FAILED', e.message);
+      }
+    }
+
+    log_('create', name, '', /failed/i.test(discordNote) || calNote ? 'ok with problems' : 'ok', (discordNote + calNote).trim());
     ui.alert('Event created: ' + dateStr + ' ' + name + discordNote + calNote);
   } catch (e) {
     log_('create', '', '', 'FAILED', e.message);
@@ -823,8 +867,10 @@ function updateSelectedEvent() {
     const targets = docTargets_(ev);
     const plan = buildChangePlan_(ev, oldFolderDate);
 
+    const discordEventChanged = discordEventsOn_(cfg) && !!ev['Discord Event ID'] &&
+      String(ev['Applied Discord Event'] || '') !== String(discordEventPayload_(ev).fp || '');
     const nothing = !plan.changes.length && !plan.warnings.length && !nameChanged && !needCateringFile && !resuming &&
-      !officersAdded.length && !officersRemoved.length && oldFolderName === folderNameNow;
+      !officersAdded.length && !officersRemoved.length && oldFolderName === folderNameNow && !discordEventChanged;
     if (nothing) { ui.alert('Nothing has changed since this event was created or last updated.'); return; }
 
     // ---- clash check (only when the date moved)
@@ -851,6 +897,7 @@ function updateSelectedEvent() {
     if (officersAdded.length || officersRemoved.length) {
       msg.push('• Officers: ' + (officersAdded.length ? officersAdded.length + ' added' : '') + (officersAdded.length && officersRemoved.length ? ', ' : '') + (officersRemoved.length ? officersRemoved.length + ' removed' : ''), '');
     }
+    if (discordEventChanged) msg.push('• The event on the public Discord server is updated (name, time, venue, Public Description).', '');
     if (plan.warnings.length) msg.push('Notes:', ...plan.warnings.map(w => '• ' + w), '');
     msg.push('No files are deleted by an update. Continue?');
     if (ui.alert('Update "' + ev['Event Name'] + '"?', msg.join('\n'), ui.ButtonSet.YES_NO) !== ui.Button.YES) return;
@@ -975,6 +1022,14 @@ function updateSelectedEvent() {
         catch (e) { out += ' (could not edit the first message: ' + e.message + ')'; }
         return out;
       });
+    }
+
+    // ---- the event on the public Discord server (compares with what was last sent, so it is safe to run every time)
+    if (discordEventsOn_(cfg)) {
+      step('Discord event', () => {
+        const out = syncDiscordEventRow_(cfg, sheet, row, map, ev);
+        return out.kind === 'none' ? '' : out.line;
+      }, { always: true });
     }
 
     // ---- remember what is now in place (only if nothing failed, so a re-run can finish the job)
@@ -1194,6 +1249,7 @@ function deleteSelectedEvent() {
           '• delete its task rows from the Tasks tab\n' +
           '• remove it, and its task entries, from the calendar\n' +
           '• post a "cancelled" note in its Discord post (the post itself must be deleted by hand in Discord)\n' +
+          (ev['Discord Event ID'] ? '• delete its event on the public Discord server\n' : '') +
           '• delete this row from the Events tab\n\n' +
           'Files stay in the Drive bin for 30 days. Continue?'
         : 'This event was never created, so only this row will be deleted. Continue?',
@@ -1243,6 +1299,19 @@ function deleteSelectedEvent() {
         } catch (e) { notes.push('Discord note not posted: ' + e.message); }
         if (ev['Discord Thread']) notes.push('Delete the Discord post manually: ' + ev['Discord Thread']);
       }
+
+      // public Discord event
+      if (ev['Discord Event ID']) {
+        if (!discordEventsOn_(cfg)) {
+          notes.push('The public Discord event was not deleted (no bot token / server ID) - delete it by hand in Discord.');
+        } else {
+          try {
+            const res = discordBot_('delete', '/guilds/' + encodeURIComponent(cfg['Discord Events Server ID']) +
+              '/scheduled-events/' + encodeURIComponent(ev['Discord Event ID']));
+            if (res.getResponseCode() >= 300 && res.getResponseCode() !== 404) throw discordError_(res);
+          } catch (e) { notes.push('Public Discord event not deleted: ' + e.message); }
+        }
+      }
     }
 
     sheet.deleteRow(row);
@@ -1289,6 +1358,10 @@ function sendDueReminders() {
       log_('public events', '', '', 'ok', 'list refreshed');
     }
   } catch (e) { log_('public events', '', '', 'FAILED', e.message); }
+  try {                                           // events on the public Discord server (bot token)
+    const cfg = getConfig_();
+    if (discordEventsOn_(cfg)) syncDiscordEvents_(cfg);
+  } catch (e) { log_('discord events', '', '', 'FAILED', e.message); }
   flushLog_();
   if (err) throw err;
 }
@@ -1580,6 +1653,226 @@ function refreshPublicEvents_(cfg, createIfMissing) {
   }
   setConfigValue_('Public Events Message ID', JSON.parse(res.getContentText()).id);
   return 'The public events list was posted. Pin it in the channel if you like.';
+}
+
+// ---------------------------------------------------------------- Discord events on the public server (bot token)
+
+const DISCORD_API = 'https://discord.com/api/v10';
+const BOT_TOKEN_PROP = 'DISCORD_BOT_TOKEN';   // Script Properties: never stored in the sheet
+
+function botToken_() {
+  return PropertiesService.getScriptProperties().getProperty(BOT_TOKEN_PROP) || '';
+}
+
+/** True when the public-server Discord events feature is set up (server ID in Config + saved bot token). */
+function discordEventsOn_(cfg) {
+  return !!(cfg['Discord Events Server ID'] && botToken_());
+}
+
+/** Menu: asks for the bot token and saves it in Script Properties (blank = remove), then checks it can see the server. */
+function setDiscordBotToken() {
+  const ui = SpreadsheetApp.getUi();
+  startClock_();
+  try {
+    const r = ui.prompt('Discord bot token',
+      'Paste the bot token of your Discord application (Developer Portal > your app > Bot > Reset Token).\n' +
+      'It is kept in the script\'s private storage, not in this sheet.\n\nLeave blank and press OK to remove the saved token.',
+      ui.ButtonSet.OK_CANCEL);
+    if (r.getSelectedButton() !== ui.Button.OK) return;
+    const token = String(r.getResponseText() || '').trim().replace(/^Bot\s+/i, '');
+    const props = PropertiesService.getScriptProperties();
+    if (!token) {
+      props.deleteProperty(BOT_TOKEN_PROP);
+      log_('discord events', '', 'bot token', 'ok', 'removed');
+      ui.alert('The saved bot token was removed. Discord events are no longer created or updated.');
+      return;
+    }
+    props.setProperty(BOT_TOKEN_PROP, token);
+    log_('discord events', '', 'bot token', 'ok', 'saved');
+    const guild = getConfig_()['Discord Events Server ID'];
+    if (!guild) { ui.alert('Token saved.\n\nNow fill in Config > Discord Events Server ID.'); return; }
+    const res = discordBot_('get', '/guilds/' + encodeURIComponent(guild));
+    const code = res.getResponseCode();
+    if (code < 300) {
+      let name = '';
+      try { name = JSON.parse(res.getContentText()).name || ''; } catch (e) { /* ignore */ }
+      ui.alert('Token saved. The bot can see the server' + (name ? ' "' + name + '"' : '') + '.\n\nMake sure its role has Create Events and Manage Events, then use Events > Sync Discord events now.');
+    } else {
+      log_('discord events', '', 'bot token', 'FAILED', 'server check returned ' + code);
+      ui.alert('Token saved, but checking the server failed:\n\n' + discordError_(res).message);
+    }
+  } catch (e) {
+    log_('discord events', '', 'bot token', 'FAILED', e.message);
+    ui.alert('Saving the token failed:\n\n' + e.message);
+  } finally {
+    flushLog_();
+  }
+}
+
+/** A request to the Discord API as the bot. POSTs are not retried on server errors (a retry could create a duplicate). */
+function discordBot_(method, path, body) {
+  const token = botToken_();
+  if (!token) throw new Error('No Discord bot token saved. Use Events > Set Discord bot token.');
+  const req = { method: method, headers: { Authorization: 'Bot ' + token } };
+  if (body !== undefined) { req.contentType = 'application/json'; req.payload = JSON.stringify(body); }
+  return discordFetch_(DISCORD_API + path, req, { retry5xx: method !== 'post' });
+}
+
+/** Error with Discord's message plus a hint for the usual set-up mistakes. */
+function discordError_(res) {
+  const code = res.getResponseCode();
+  const hint = code === 401 ? ' - the bot token is wrong or was reset (Events > Set Discord bot token).'
+    : code === 403 ? ' - the bot is not in the public server, or its role lacks Create Events / Manage Events.'
+    : code === 404 ? ' - not found (check Config > Discord Events Server ID).' : '';
+  return new Error('Discord returned ' + code + ': ' + res.getContentText().slice(0, 200) + hint);
+}
+
+/**
+ * What the public Discord event should look like: { payload, fp, start, end, desc } or { skip: reason }.
+ * Public-safe fields only (name, time, venue, Public Description) - never links, officers or tasks.
+ */
+function discordEventPayload_(ev) {
+  if (!ev['Event Name'] || !(ev['Date'] instanceof Date)) return { skip: 'no Event Name or Date' };
+  const t = eventTimes_(ev);
+  if (t.allDay) return { skip: 'no Start Time (Discord events need one) - fill it in to get a Discord event' };
+  let end = t.end;
+  if (end <= t.start) end = new Date(end.getTime() + 86400000);   // finishes after midnight
+  const desc = String(ev['Public Description'] || '').trim().slice(0, 1000);
+  const payload = {
+    name: String(ev['Event Name']).trim().slice(0, 100),
+    privacy_level: 2,                     // guild only
+    entity_type: 3,                       // external: has a location instead of a channel
+    entity_metadata: { location: (String(ev['Venue'] || '').trim() || 'TBA').slice(0, 100) },
+    scheduled_start_time: t.start.toISOString(),
+    scheduled_end_time: end.toISOString(),
+  };
+  const fp = JSON.stringify([payload.name, payload.entity_metadata.location, payload.scheduled_start_time, payload.scheduled_end_time, desc]);
+  if (desc) payload.description = desc;
+  return { payload: payload, fp: fp, start: t.start, end: end, desc: desc };
+}
+
+function discordEventLink_(cfg, id) {
+  return 'https://discord.com/events/' + cfg['Discord Events Server ID'] + '/' + id;
+}
+
+/**
+ * Brings one Events row's public Discord event in line with the row. Returns { kind, line } where kind is
+ * created / updated / unchanged / deleted / skipped / none. Throws when Discord refuses.
+ *   Cancelled with an event    -> deleted
+ *   Created, within the window -> created (if it hasn't started yet)
+ *   Created, has an event      -> edited when something changed (even if the date moved out of the window), until it has ended
+ *   anything else              -> left alone (Discord ends external events by itself)
+ */
+function syncDiscordEventRow_(cfg, sheet, row, map, ev) {
+  const base = '/guilds/' + encodeURIComponent(cfg['Discord Events Server ID']) + '/scheduled-events';
+  let id = String(ev['Discord Event ID'] || '').trim();
+  const remember = (newId, fp) => {
+    setText_(sheet, row, map, 'Discord Event ID', newId);
+    setText_(sheet, row, map, 'Applied Discord Event', fp);
+    ev['Discord Event ID'] = newId; ev['Applied Discord Event'] = fp;
+  };
+
+  if (ev['Status'] === 'Cancelled') {
+    if (!id) return { kind: 'none', line: '' };
+    const res = discordBot_('delete', base + '/' + encodeURIComponent(id));
+    if (res.getResponseCode() >= 300 && res.getResponseCode() !== 404) throw discordError_(res);
+    remember('', '');
+    return { kind: 'deleted', line: '✓ Discord event: deleted (event cancelled)' };
+  }
+  if (ev['Status'] !== 'Created' || !(ev['Date'] instanceof Date)) return { kind: 'none', line: '' };
+
+  const now = new Date();
+  const today = startOfDay_(now);
+  const days = Math.max(1, Number(cfg['Discord Events Days Ahead']) || 14);
+  const day = startOfDay_(ev['Date']);
+  const inWindow = day >= today && day <= addDays_(today, days);
+  if (!id && !inWindow) return { kind: 'none', line: '' };
+
+  const want = discordEventPayload_(ev);
+  if (want.skip) return { kind: 'skipped', line: '⏭ Discord event: skipped - ' + want.skip };
+
+  if (id) {
+    if (want.end <= now) return { kind: 'none', line: '' };                         // already over
+    if (String(ev['Applied Discord Event'] || '') === want.fp) return { kind: 'unchanged', line: '↷ Discord event: no changes' };
+    const patch = Object.assign({}, want.payload, { description: want.desc || null });
+    if (want.start <= now) delete patch.scheduled_start_time;                        // Discord can't move the start of a running event
+    const res = discordBot_('patch', base + '/' + encodeURIComponent(id), patch);
+    const code = res.getResponseCode();
+    if (code < 300) {
+      remember(id, want.fp);
+      return { kind: 'updated', line: '✓ Discord event: updated - ' + discordEventLink_(cfg, id) };
+    }
+    if (code !== 404) throw discordError_(res);
+    remember('', '');                                                                  // deleted in Discord by hand: make a new one
+    id = '';
+    if (!inWindow) return { kind: 'deleted', line: '⚠ Discord event: it had been deleted in Discord; a new one is made once the event is within ' + days + ' days' };
+  }
+
+  if (want.start <= now) return { kind: 'skipped', line: '⏭ Discord event: skipped - the event has already started' };
+  const res = discordBot_('post', base, want.payload);
+  if (res.getResponseCode() >= 300) throw discordError_(res);
+  const newId = String(JSON.parse(res.getContentText()).id);
+  remember(newId, want.fp);
+  return { kind: 'created', line: '✓ Discord event: created - ' + discordEventLink_(cfg, newId) };
+}
+
+/** Syncs every Events row (daily job and menu). Returns { counts, lines }. Stops early when time runs out; the rest is done next run. */
+function syncDiscordEvents_(cfg) {
+  const sh = ss_().getSheetByName(TAB.EVENTS);
+  ensureEventColumns_(sh);
+  const map = headerMap_(sh);
+  const counts = { created: 0, updated: 0, unchanged: 0, deleted: 0, skipped: 0, failed: 0, left: 0 };
+  const lines = [];
+  if (sh.getLastRow() < 2) return { counts: counts, lines: lines };
+  const rows = sh.getRange(2, 1, sh.getLastRow() - 1, sh.getLastColumn()).getValues();
+  rows.forEach((r, i) => {
+    const ev = {};
+    Object.keys(map).forEach(h => { ev[h] = r[map[h] - 1]; });
+    if (!ev['Event Name'] && !ev['Discord Event ID']) return;
+    if (ev['Status'] !== 'Created' && !(ev['Status'] === 'Cancelled' && ev['Discord Event ID'])) return;
+    const name = String(ev['Event Name'] || '(unnamed)');
+    if (tooLate_()) { counts.left++; return; }
+    try {
+      const out = syncDiscordEventRow_(cfg, sh, i + 2, map, ev);
+      if (out.kind === 'none') return;
+      counts[out.kind]++;
+      if (out.kind === 'unchanged') return;
+      lines.push(name + ': ' + out.line);
+      log_('discord events', name, out.kind, out.kind === 'skipped' ? 'skipped' : 'ok', out.line);
+    } catch (e) {
+      counts.failed++;
+      lines.push(name + ': ⚠ Discord event: FAILED - ' + e.message);
+      log_('discord events', name, '', 'FAILED', e.message);
+    }
+  });
+  const c = counts;
+  log_('discord events', '', 'summary', c.failed || c.left ? 'ok with problems' : 'ok',
+    c.created + ' created, ' + c.updated + ' updated, ' + c.deleted + ' deleted, ' + c.unchanged + ' unchanged, ' + c.skipped + ' skipped' +
+    (c.failed ? ', ' + c.failed + ' failed' : '') + (c.left ? ', ' + c.left + ' left for the next run (out of time)' : ''));
+  return { counts: counts, lines: lines };
+}
+
+/** Menu: syncs the public Discord events now and shows what happened. */
+function syncDiscordEventsNow() {
+  startClock_();
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) { notify_('Another run is in progress. Try again in a moment.'); return; }
+  try {
+    const cfg = getConfig_();
+    requireConfig_(cfg, ['Discord Events Server ID']);
+    if (!botToken_()) throw new Error('No Discord bot token saved. Use Events > Set Discord bot token first.');
+    const r = syncDiscordEvents_(cfg), c = r.counts;
+    notify_('Discord events: ' + c.created + ' created, ' + c.updated + ' updated, ' + c.deleted + ' deleted, ' +
+      c.unchanged + ' unchanged, ' + c.skipped + ' skipped' + (c.failed ? ', ' + c.failed + ' FAILED' : '') +
+      (c.left ? '\n\n' + c.left + ' event(s) not reached (out of time) - run it again.' : '') +
+      (r.lines.length ? '\n\n' + r.lines.slice(0, 30).join('\n') + (r.lines.length > 30 ? '\n…see the Log tab for the rest' : '') : ''));
+  } catch (e) {
+    log_('discord events', '', '', 'FAILED', e.message);
+    notify_('Discord events sync failed:\n\n' + e.message);
+  } finally {
+    lock.releaseLock();
+    flushLog_();
+  }
 }
 
 // ---------------------------------------------------------------- shared "Tasks" forum post
@@ -2319,7 +2612,7 @@ function ensureEventColumns_(sheet) {
     if (map[h]) return;
     const col = Math.max(sheet.getLastColumn(), 1) + 1;
     sheet.getRange(1, col).setValue(h).setFontWeight('bold');
-    if (h === 'Event Officers Discord IDs') {
+    if (h === 'Event Officers Discord IDs' || h === 'Discord Event ID') {
       sheet.getRange(2, col, Math.max(sheet.getMaxRows() - 1, 1), 1).setNumberFormat('@');
     }
     if (APPLIED_HEADERS.indexOf(h) >= 0) {
@@ -2566,10 +2859,15 @@ function eventDiscordInfo_(eventId) {
 
 /** Puts the officers column immediately right of "Venue" (run from First-time setup only, so a column you later drag elsewhere stays where you put it). */
 function placeOfficersColumn_(sheet) {
+  placeColumnAfter_(sheet, 'Event Officers Discord IDs', 'Venue');
+}
+
+/** Moves a column so it sits immediately right of another (First-time setup only). */
+function placeColumnAfter_(sheet, name, after) {
   const map = headerMap_(sheet);
-  const oc = map['Event Officers Discord IDs'], vc = map['Venue'];
-  if (!oc || !vc || oc === vc + 1) return;
-  sheet.moveColumns(sheet.getRange(1, oc, sheet.getMaxRows(), 1), vc + 1);
+  const c = map[name], a = map[after];
+  if (!c || !a || c === a + 1) return;
+  sheet.moveColumns(sheet.getRange(1, c, sheet.getMaxRows(), 1), a + 1);   // index counts columns before the move
 }
 
 /** Deletes retired columns by header name (data in them is lost). */

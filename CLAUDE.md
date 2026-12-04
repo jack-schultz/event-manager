@@ -29,6 +29,11 @@ time-driven triggers, a web app for "Mark done" links). Never propose anything n
   pings task users/roles + officers, "Mark done" link); refreshes the shared **Tasks** forum post (embed, next 20 tasks);
   refreshes the **public events list** (embed in a public text channel via a second webhook, next 14 days, max 10,
   Status=Created only, no internal links).
+- **Public Discord events** (bot token, REST only, bot offline): `syncDiscordEvents_` (8am job + menu "Sync Discord events now")
+  creates a Scheduled Event (`entity_type` 3, location = venue, description = optional "Public Description" column) on the
+  public server (Config "Discord Events Server ID") for Created rows within "Discord Events Days Ahead" (14) that have a start
+  time; PATCHes when the hidden "Applied Discord Event" fingerprint differs; deletes on Cancelled / Delete event. Create/Update
+  sync their row immediately. "Discord Event ID" column. Token in Script Properties `DISCORD_BOT_TOKEN` (menu "Set Discord bot token").
 - **Mark done web app** (`doGet`/`markTaskDone`): execute as owner, access "Anyone"; URL must end `/exec`.
   (Open issue: user's link returns "page not found" on their Workspace domain – probably deployment/access settings.)
 - **Log tab** (`log_`/`flushLog_`), **How to use** tab (`HELP_LINES`, rebuilt when `HELP_VERSION` changes),
@@ -69,10 +74,7 @@ if columns/config changed; redeploy the web app – Manage deployments > edit > 
 No unrequested features. Ask before big design changes; otherwise implement and test (`npm test`, add tests for new logic).
 
 ## Planned next features (discuss before building)
-1. **Discord Scheduled Events via a bot token** (REST only; bot offline is fine): create on Create, PATCH on Update,
-   DELETE on Delete event; hidden "Discord Event ID" column; Config "Events Server ID" (falls back to Discord Server ID);
-   skip rows with no start time (note in report/log) – Discord needs start+end; `entity_type` 3 (external) with
-   location = venue; bot token in **Script Properties** via a menu prompt; bot needs Manage Events. Public-safe description only.
+1. ~~Discord Scheduled Events via a bot token~~ – built (see "Public Discord events" above).
 2. **Hourly "interested" → role sync**: hourly trigger; for each script-created scheduled event, page through interested
    users, create/assign mentionable role "Event: <name>", remove when interest withdrawn, rename on event rename, delete
    when the event completes/cancels/vanishes. State (event id, role id, user IDs given the role) in a hidden tab so it never
