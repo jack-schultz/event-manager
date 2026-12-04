@@ -4,6 +4,22 @@ A Google Apps Script bound to a Google Sheet (the **Event Manager Sheet**) that 
 templates, a task timeline, calendar entries, Discord forum posts, daily reminders, a public events list and
 Discord scheduled events. Everything runs inside Google Apps Script – there is no server to host.
 
+## Why this is useful
+
+- **No ongoing costs.** It runs entirely on a free Google account and Discord webhooks – no server, hosting,
+  subscriptions or paid tools, and nothing to keep running.
+- **One row, everything set up.** Fill in an event's name, date, time and venue, click **Create**, and you get the Drive
+  folder, filled-in templates, a task timeline, calendar entries and a Discord post, instead of an hour of copying
+  folders and pasting details.
+- **Changes flow everywhere.** Move the date or venue and **Update** fixes the docs, folder name, task due dates,
+  calendars and Discord post for you.
+- **Nothing falls through the cracks.** Daily reminders ping the right people in each event's thread, with one-click
+  "Mark done" links and a live progress count.
+- **Easy to adapt, no coding needed.** It's data driven: the task timeline, templates, dropdowns, Discord tags and
+  settings all live in tabs of the sheet, so your committee can change how it works by editing cells – not code.
+- **Open and transparent.** One script you paste in yourself, MIT licensed, with everything stored in your own Drive,
+  Calendar and Discord.
+
 ## How to install
 
 You need a Google account that will own the Event Manager Sheet, Drive files, calendars and triggers (ideally a shared club
