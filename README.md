@@ -1,0 +1,137 @@
+# Club Event Manager
+
+A Google Apps Script bound to a Google Sheet (the **Event Manager Sheet**) that automates event admin for the club: Drive folders and
+templates, a task timeline, calendar entries, Discord forum posts, daily reminders, a public events list and
+Discord scheduled events. Everything runs inside Google Apps Script – there is no server to host.
+
+## How to install
+
+You need a Google account that will own the Event Manager Sheet, Drive files, calendars and triggers (ideally a shared club
+account – everything runs as whoever installs it), and admin rights on the club's Discord server(s).
+
+### 1. Create the Events folder and the Event Manager Sheet, then paste in the script
+
+1. In Google Drive, create a top-level folder called **Events**.
+2. Inside the Events folder, create a blank Google Sheet named **Event Manager Sheet**. The script creates the
+   year folders next to it, so the Events folder ends up looking like this:
+
+   ```
+   Events/
+   ├── Event Manager Sheet
+   ├── 2026/
+   │   ├── Sem 1/
+   │   │   └── 2026-03-12 Welcome BBQ/
+   │   └── Sem 2/
+   └── 2027/
+   ```
+3. In the Event Manager Sheet: **Extensions > Apps Script**. This opens a script project bound to the sheet.
+4. Delete everything in `Code.gs` and paste in the full contents of [`Code.gs`](Code.gs) from this repo.
+5. Turn on the manifest: **Project Settings (gear icon) > tick "Show 'appsscript.json' manifest file in editor"**.
+   Open `appsscript.json` in the editor and replace it with [`appsscript.json`](appsscript.json) from this repo
+   (this sets the Adelaide timezone and enables the Google Docs advanced service).
+   *Alternative:* **Services (+) > Google Docs API > Add** and set the timezone to `Australia/Adelaide` in Project Settings.
+6. Save (Ctrl/Cmd + S).
+
+### 2. Run First-time setup
+
+1. Reload the Event Manager Sheet. An **Events** menu appears (it can take a few seconds).
+2. **Events > First-time setup**. Google will ask you to authorise the script – choose your account, then
+   **Advanced > Go to (project name) (unsafe) > Allow** (the warning appears because the script is yours and unverified).
+3. Run **First-time setup** again if the first click only did the authorisation.
+
+This creates the tabs: Events, Timeline Template, Tasks, Config, Known External Events, Log, How to use and
+Dropdown Options. The **How to use** tab explains day-to-day use; every column header has a note explaining it.
+
+### 3. Prepare Google Drive and templates
+
+1. Copy the **ID** of the Events folder from step 1 – the string after `/folders/` in its URL. Event folders are
+   created inside it as `<year>/Sem <n>/yyyy-mm-dd <Event Name>`.
+2. Make four templates (anywhere in Drive):
+   - **Event Details** – Google Doc
+   - **Slides** – Google Slides
+   - **Feedback Form** – Google Form
+   - **Catering Order** – Google Sheet
+
+   They can contain placeholders `{{EVENT_NAME}}`, `{{DATE}}`, `{{START_TIME}}`, `{{END_TIME}}`, `{{VENUE}}`
+   (the Doc can also contain `{{TIMELINE}}`).
+3. Copy each template's **ID** – the long string in its URL between `/d/` and `/edit`.
+
+### 4. Prepare Discord
+
+Turn on **Developer Mode** (User Settings > Advanced) so you can right-click > Copy ID on servers, channels and users.
+
+1. **Internal forum channel** (committee only): Channel settings > Integrations > Webhooks > New Webhook > Copy Webhook URL.
+2. **Forum tags**: in the forum channel create tags for Semester 1, Semester 2 and each year (2026, 2027, …).
+   Get each tag's ID (e.g. from the browser dev tools, or right-click the tag with Developer Mode on if your client offers it).
+3. **Public events list** (optional): in a public *text* channel, create a second webhook and copy its URL.
+4. **Discord scheduled events** (optional):
+   1. [Discord Developer Portal](https://discord.com/developers/applications) > New Application > **Bot** > Reset Token, copy the token.
+   2. OAuth2 > URL Generator: scope `bot`, permissions **Create Events** and **Manage Events**. Open the URL and add
+      the bot to the public server. The bot never needs to be online.
+   3. Copy the public server's ID.
+
+### 5. Fill in the Config tab
+
+Paste the values into the **Value** column of the **Config** tab (each row has a note explaining it):
+
+| Setting | Value |
+|---|---|
+| Root Folder ID | ID of the Events folder (the one holding the Event Manager Sheet) |
+| Event Details / Slides / Feedback Form / Catering Order Template ID | the four template IDs |
+| Discord Webhook URL | internal forum webhook |
+| Discord Server ID | internal server ID (used to build thread links) |
+| Tag: Semester 1 / Tag: Semester 2 / Tag: &lt;year&gt; | forum tag IDs |
+| Club Calendar ID, Task Calendar ID | optional – Calendar settings > Integrate calendar > Calendar ID |
+| Clash Calendar IDs | optional, comma-separated; you must be subscribed to them |
+| Public Events Webhook URL | optional – public text channel webhook |
+| Discord Events Server ID | optional – public server ID |
+
+Leave rows marked "Filled in by the script" blank. If you set up scheduled events, run
+**Events > Set Discord bot token** and paste the bot token (it is stored in Script Properties, not in the Event Manager Sheet).
+
+### 6. Turn on reminders and posts
+
+1. **Events > Install daily reminders (8am)** – creates the daily trigger (reminders, Tasks post,
+   public list, Discord events sync).
+2. **Events > Create / refresh Tasks post in Discord**.
+3. **Events > Create / refresh public events list** (if configured).
+
+### 7. Deploy the "Mark done" web app (optional)
+
+This adds a "Mark done" link to each Discord reminder.
+
+1. In the Apps Script editor: **Deploy > New deployment > Select type: Web app**.
+2. **Execute as: Me**, **Who has access: Anyone**. Deploy and authorise.
+3. Copy the Web app URL (it must end in `/exec`) into **Web App URL** in Config.
+
+If the link shows "page not found" on a Google Workspace (e.g. uni) account, check that your domain allows
+"Anyone" access for web apps, or deploy from a personal Gmail account.
+
+### 8. Test it
+
+The script's real Google and Discord behaviour is untested, so for the first run point the Config at a
+**test** Drive folder, calendar and Discord channel. Add a row on the Events tab (name, date, start/end time,
+venue, officers' Discord IDs), select it and run **Events > Create selected event**. Check the **Log** tab if
+anything goes wrong.
+
+## Updating the script
+
+1. Paste the new `Code.gs` over the old one in the Apps Script editor and save.
+2. Reload the Event Manager Sheet and run **Events > First-time setup** (safe to rerun; it adds new columns/config rows and
+   never overwrites your values).
+3. Only if the web-app code changed: **Deploy > Manage deployments > edit (pencil) > Version: New version > Deploy**
+   (keeps the same URL).
+
+## Copying the Event Manager Sheet
+
+Making a copy of the Event Manager Sheet copies the script, but **not** the triggers, web-app deployment, authorisation or
+Script Properties (bot token). In a copy, redo steps 2, 5 (bot token), 6 and 7.
+
+## Development
+
+`Code.gs` is the source of truth. Local tests run in Node with in-memory stubs of the Apps Script services
+(no dependencies needed):
+
+```bash
+npm test
+```
