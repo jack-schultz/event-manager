@@ -17,12 +17,12 @@ time-driven triggers, a web app for "Mark done" links). Never propose anything n
   Menu **Events**: Create / Update / Delete selected event, Re-sync task calendar, Send reminders now,
   Install daily reminders (8am), Create/refresh Tasks post, Create/refresh public events list, First-time setup.
 - **Create**: warns on date clashes (calendars + Known External Events tab + other rows), makes Drive folder
-  `<root>/<year>/Sem <n>/yyyy-mm-dd <Event Name>`, copies 4 templates (Event Details doc, Slides, Feedback Form,
-  Catering Order sheet – always created), replaces `{{PLACEHOLDERS}}`, builds a timeline from **Timeline Template**
+  `<root>/<year>/Sem <n>/yyyy-mm-dd <Event Name>`, copies up to 4 templates (Event Details doc, Slides, Feedback Form,
+  Catering Order sheet – each only if its template ID is set; bad ID = skipped with ⚠; `TEMPLATE_FILES`/`copyTemplates_`), replaces `{{PLACEHOLDERS}}`, builds a timeline from **Timeline Template**
   into **Tasks** and a "Timeline" tab inside the Event Details doc, creates calendar entries (event + one all-day entry
   per task, coloured by type, title like "[POST] <event>"), and creates a Discord **forum post** (semester + year tags from Config).
 - **Update**: re-applies changed date/time/venue/name/officers: swaps text in docs (hidden "Applied …" snapshot columns),
-  renames/moves folder, recalculates task due dates, resyncs calendars, edits the Discord first message and posts a change note.
+  renames/moves folder, adds files whose template was set since (`Files` step), recalculates task due dates, resyncs calendars, edits the Discord first message and posts a change note.
   Dry-run popup first. **Never deletes files.** Resumable: hidden "Update Progress" column stores finished steps + fingerprint.
 - **Delete event**: the only place anything is trashed.
 - **Daily 8am trigger** (`sendDueReminders`): per-event reminders in each event's thread (due within N days + overdue,
@@ -49,6 +49,8 @@ Type, Sponsor, Collaborators, Notes / Comments) and green divider columns "<- Ma
 - Read/write cells **by header name** (`headerMap_`, `ensureColumns_`, `ensureEventColumns_`), never by position.
   Use `lastDataRow_` (checkbox columns inflate `getLastRow`).
 - Discord IDs are 18 digits: columns/cells must be **Plain text** (`'@'`). Parse with `idsFrom_`.
+- Only **Root Folder ID** is required; everything else is optional (blank = that part is skipped). Config notes start with
+  `Required.`, `Optional.`/`Optional (default N).` or `Filled in by the script` (tested).
 - New settings go in `CONFIG_KEYS`; setup adds missing rows and refreshes notes but never overwrites values.
   Script-written config values use `setConfigValue_`.
 - All Discord HTTP goes through `discordFetch_` (429 retry_after, optional 5xx retry for safe requests, pacing).

@@ -1,0 +1,144 @@
+'use strict';
+// Optional templates / settings. Run: npm test
+const test = require('node:test');
+const assert = require('node:assert');
+const { loadCodeGs } = require('./gas-stubs');
+
+function setConfig(h, values) {
+  const cfg = h.ss.getSheetByName('Config');
+  const rows = cfg.getRange(1, 1, cfg.getLastRow(), 1).getValues().map(r => r[0]);
+  Object.keys(values).forEach(k => {
+    const i = rows.indexOf(k);
+    if (i < 0) cfg.appendRow([k, values[k], '']); else cfg.getRange(i + 1, 2).setValue(values[k]);
+  });
+}
+
+/** Minimal in-memory Drive: folders hold folders and files; templates are files that can be copied. */
+function fakeDrive() {
+  let n = 0;
+  const byId = {};
+  const id = p => p + String(++n).padStart(30, '0');
+  const iter = arr => { let i = 0; return { hasNext: () => i < arr.length, next: () => arr[i++] }; };
+  const file = name => {
+    const f = { id: id('file'), name, getId: () => f.id, getName: () => f.name, getUrl: () => 'https://drive/' + f.id,
+      makeCopy: (nm, folder) => { const c = file(nm); folder.files.push(c); return c; } };
+    byId[f.id] = f;
+    return f;
+  };
+  const folder = name => {
+    const d = { id: id('fold'), name, folders: [], files: [], parent: null,
+      getId: () => d.id, getName: () => d.name, getUrl: () => 'https://drive/' + d.id, setName: x => { d.name = x; },
+      moveTo: p => { d.parent = p; },
+      getFoldersByName: x => iter(d.folders.filter(f => f.name === x)),
+      getFilesByName: x => iter(d.files.filter(f => f.name === x)),
+      createFolder: x => { const c = folder(x); d.folders.push(c); return c; } };
+    byId[d.id] = d;
+    return d;
+  };
+  const root = folder('Events');
+  const templates = { doc: file('T doc'), slides: file('T slides'), form: file('T form'), sheet: file('T sheet') };
+  const DriveApp = {
+    getFolderById: x => { if (!byId[x]) throw new Error('No item with the given ID could be found'); return byId[x]; },
+    getFileById: x => { if (!byId[x]) throw new Error('No item with the given ID could be found'); return byId[x]; },
+  };
+  return { DriveApp, root, templates };
+}
+
+function setup() {
+  const h = loadCodeGs();
+  h.ctx.setupSheets();
+  const d = fakeDrive();
+  h.ctx.DriveApp = d.DriveApp;
+  const filled = [];
+  ['replaceInDoc_', 'replaceInSlides_', 'replaceInForm_', 'replaceInSheet_'].forEach(fn => { h.ctx[fn] = id => filled.push(fn + ':' + id); });
+  const events = h.ss.getSheetByName('Events');
+  const em = h.ctx.headerMap_(events);
+  const add = vals => {
+    Object.keys(vals).forEach(k => events.getRange(2, em[k]).setValue(vals[k]));
+    h.select('Events', 2);
+  };
+  const get = col => events.getRange(2, em[col]).getValue();
+  return { h, d, filled, add, get };
+}
+
+test('every Config note starts with Required, Optional or Filled in by the script', () => {
+  const { consts } = loadCodeGs();
+  const required = [];
+  consts.CONFIG_KEYS.forEach(k => {
+    assert.match(k[2], /^(Required\.|Optional\.|Optional \(default \d+\)\.|Filled in by the script)/, k[0]);
+    if (/^Required/.test(k[2])) required.push(k[0]);
+  });
+  assert.deepStrictEqual(required, ['Root Folder ID']);
+});
+
+test('Create with only Root Folder ID set makes the folder and no files', () => {
+  const s = setup();
+  setConfig(s.h, { 'Root Folder ID': s.d.root.getId() });
+  s.add({ 'Event Name': 'Quiz Night', 'Date': new Date(2027, 2, 12) });
+  s.h.ctx.createSelectedEvent();
+
+  assert.strictEqual(s.get('Status'), 'Created', s.h.alerts.join('\n'));
+  assert.match(String(s.get('Folder')), /^https:\/\/drive\//);
+  ['Event Details', 'Slides', 'Feedback Form', 'Catering Order'].forEach(c => assert.strictEqual(s.get(c), '', c));
+  const sem = s.d.root.folders[0].folders[0];
+  assert.strictEqual(sem.folders[0].name, '2027-03-12 Quiz Night');
+  assert.strictEqual(sem.folders[0].files.length, 0);
+  assert.match(s.h.alerts.pop(), /^Event created/);
+});
+
+test('Create without Root Folder ID stops with a message', () => {
+  const s = setup();
+  s.add({ 'Event Name': 'Quiz Night', 'Date': new Date(2027, 2, 12) });
+  s.h.ctx.createSelectedEvent();
+  assert.match(s.h.alerts.pop(), /^Root Folder ID needed\nNothing was created/);
+  assert.strictEqual(s.get('Status'), '');
+});
+
+test('Create skips a template that cannot be opened and makes the rest', () => {
+  const s = setup();
+  setConfig(s.h, {
+    'Root Folder ID': s.d.root.getId(),
+    'Slides Template ID': s.d.templates.slides.getId(),
+    'Catering Order Template ID': 'nonexistent-template-id-000000000',
+  });
+  s.add({ 'Event Name': 'Quiz Night', 'Date': new Date(2027, 2, 12) });
+  s.h.ctx.createSelectedEvent();
+
+  assert.strictEqual(s.get('Status'), 'Created');
+  assert.match(String(s.get('Slides')), /^https:\/\/drive\//);
+  assert.strictEqual(s.get('Catering Order'), '');
+  assert.strictEqual(s.get('Event Details'), '');
+  assert.strictEqual(s.filled.length, 1);
+  assert.match(s.filled[0], /^replaceInSlides_:/);
+  const msg = s.h.alerts.pop();
+  assert.match(msg, /Catering Order: the template could not be opened/);
+});
+
+test('Update adds a file whose template was set after the event was created', () => {
+  const s = setup();
+  setConfig(s.h, { 'Root Folder ID': s.d.root.getId() });
+  s.add({ 'Event Name': 'Quiz Night', 'Date': new Date(2027, 2, 12) });
+  s.h.ctx.createSelectedEvent();
+  assert.strictEqual(s.get('Slides'), '');
+
+  // nothing set, nothing changed
+  s.h.ctx.updateSelectedEvent();
+  assert.match(s.h.alerts.pop(), /Nothing has changed/);
+
+  setConfig(s.h, { 'Slides Template ID': s.d.templates.slides.getId() });
+  s.h.answer('YES');
+  s.h.ctx.updateSelectedEvent();
+  const dry = s.h.alerts.find(a => /Added from templates: Slides/.test(a));
+  assert.ok(dry, 'dry run lists the file to add');
+  assert.match(String(s.get('Slides')), /^https:\/\/drive\//);
+  assert.match(s.h.alerts.pop(), /✓ Slides: added/);
+});
+
+test('the Discord post only links files that exist', () => {
+  const { ctx } = loadCodeGs();
+  const ev = { 'Date': new Date(2027, 2, 12), 'Start Time': '', 'End Time': '', 'Venue': '', 'Event Officers Discord IDs': '' };
+  const text = ctx.buildDiscordContent_(ev, 'Quiz', ctx.linksFromEvent_({ 'Folder': 'https://f', 'Slides': 'https://s' }), []);
+  assert.match(text, /\[Event folder\]\(<https:\/\/f>\)/);
+  assert.match(text, /\[Slides\]\(<https:\/\/s>\)/);
+  assert.doesNotMatch(text, /Event Details|Feedback form|Catering order/);
+});

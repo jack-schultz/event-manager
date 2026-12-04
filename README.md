@@ -46,7 +46,8 @@ Dropdown Options. The **How to use** tab explains day-to-day use; every column h
 
 1. Copy the **ID** of the Events folder from step 1 – the string after `/folders/` in its URL. Event folders are
    created inside it as `<year>/Sem <n>/yyyy-mm-dd <Event Name>`.
-2. Make four templates (anywhere in Drive):
+2. Optionally make up to four templates (anywhere in Drive). Each is optional – no template ID on Config means that file
+   isn't made for events (you can add one later; **Update selected event** then adds it to existing events):
    - **Event Details** – Google Doc
    - **Slides** – Google Slides
    - **Feedback Form** – Google Form
@@ -72,15 +73,16 @@ Turn on **Developer Mode** (User Settings > Advanced) so you can right-click > C
 
 ### 5. Fill in the Config tab
 
-Paste the values into the **Value** column of the **Config** tab (each row has a note explaining it):
+Paste the values into the **Value** column of the **Config** tab. Only **Root Folder ID** is required; each row's note
+starts with *Required* or *Optional* and says what a blank value means:
 
 | Setting | Value |
 |---|---|
-| Root Folder ID | ID of the Events folder (the one holding the Event Manager Sheet) |
-| Event Details / Slides / Feedback Form / Catering Order Template ID | the four template IDs |
-| Discord Webhook URL | internal forum webhook |
-| Discord Server ID | internal server ID (used to build thread links) |
-| Tag: Semester 1 / Tag: Semester 2 / Tag: &lt;year&gt; | forum tag IDs |
+| Root Folder ID | **required** – ID of the Events folder (the one holding the Event Manager Sheet) |
+| Event Details / Slides / Feedback Form / Catering Order Template ID | optional – the template IDs |
+| Discord Webhook URL | optional – internal forum webhook |
+| Discord Server ID | optional – internal server ID (used to build thread links) |
+| Tag: Semester 1 / Tag: Semester 2 / Tag: &lt;year&gt; | optional – forum tag IDs |
 | Club Calendar ID, Task Calendar ID | optional – Calendar settings > Integrate calendar > Calendar ID |
 | Clash Calendar IDs | optional, comma-separated; you must be subscribed to them |
 | Public Events Webhook URL | optional – public text channel webhook |

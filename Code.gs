@@ -4,10 +4,10 @@
  * What it does when you run "Events > Create selected event":
  *   1. Warns you if the date clashes with any calendar / known external event / other event in the sheet
  *   2. Creates  <root>/<year>/Sem <n>/yyyy-mm-dd <Event Name>
- *   3. Copies your templates in (Event Details doc, Slides, Feedback form, Catering Order sheet)
- *      and replaces {{placeholders}} inside them
+ *   3. Copies whichever templates are set on Config (Event Details doc, Slides, Feedback form, Catering Order sheet)
+ *      and replaces {{placeholders}} inside them. Only Root Folder ID is required.
  *   4. Builds the timeline from the "Timeline Template" tab (dates calculated from the event date),
- *      writes it to the "Tasks" tab and into a "Timeline" tab of the Event Details doc
+ *      writes it to the "Tasks" tab and into a "Timeline" tab of the Event Details doc (if there is one)
  *   5. Adds the event to your club calendar
  *   6. Creates a post in your Discord forum channel with links to everything
  *
@@ -75,10 +75,10 @@ const HEADER_NOTES = {
   "Auto ->": "Divider. The columns to the right are filled in by the script - leave them alone.",
   "Public Description": "Optional. Shown as the description of the event on the PUBLIC Discord server (up to 1000 characters). Write it for the public - never put internal links here. Changes are sent at the next 8am run, or use Events > Sync Discord events now / Update selected event.",
   "Folder": "Filled in by the script: link to the event's Drive folder.",
-  "Event Details": "Filled in by the script: link to the Event Details doc (its Timeline tab lists every task).",
-  "Slides": "Filled in by the script: link to the event's Slides.",
-  "Catering Order": "Filled in by the script: link to the Catering Order sheet. It is created for every event - if the event needs no catering, just don't use it.",
-  "Feedback Form": "Filled in by the script: link to the post-event feedback form.",
+  "Event Details": "Filled in by the script: link to the Event Details doc (its Timeline tab lists every task). Blank if Config has no Event Details Template ID.",
+  "Slides": "Filled in by the script: link to the event's Slides. Blank if Config has no Slides Template ID.",
+  "Catering Order": "Filled in by the script: link to the Catering Order sheet (made whenever Config has a Catering Order Template ID - if the event needs no catering, just don't use it). Blank if there is no template.",
+  "Feedback Form": "Filled in by the script: link to the post-event feedback form. Blank if Config has no Feedback Form Template ID.",
   "Discord Thread": "Filled in by the script: link to the event's Discord forum post (created with the semester and year tags from Config).",
   "Event ID": "Filled in by the script (the Drive folder's ID). Don't edit - everything else is matched to the event with it.",
   "Thread ID": "Filled in by the script (the Discord post's ID). Don't edit.",
@@ -138,30 +138,30 @@ const TEMPLATE_HEADERS = ['Task', 'Offset Days', 'Owner', 'Calendar Title', 'Col
 const EXTERNAL_HEADERS = ['Date', 'Event', 'Club'];
 
 const CONFIG_KEYS = [
-  ['Root Folder ID', '', 'ID of your top-level "events" folder (the long string at the end of its Drive URL)'],
-  ['Event Details Template ID', '', 'Google Doc. May contain {{EVENT_NAME}} {{DATE}} {{START_TIME}} {{END_TIME}} {{VENUE}} and {{TIMELINE}}'],
-  ['Slides Template ID', '', 'Google Slides. Same placeholders (except {{TIMELINE}})'],
-  ['Feedback Form Template ID', '', 'Google Form. Placeholders work in title and description'],
-  ['Catering Order Template ID', '', 'Google Sheet. Copied into every event folder (ignore it if an event needs no catering)'],
-  ['Discord Webhook URL', '', 'Webhook of your forum channel (Channel settings > Integrations > Webhooks)'],
-  ['Discord Server ID', '', 'Right-click your server > Copy Server ID (needs Developer Mode). Used to build thread links'],
-  ['Club Calendar ID', '', 'Optional. Calendar your events get added to (Calendar settings > Integrate calendar > Calendar ID)'],
-  ['Task Calendar ID', '', 'Optional. Calendar that gets one all-day entry per task (recommended: a separate calendar, e.g. "Club Tasks"). Blank = use the Club Calendar'],
-  ['Clash Calendar IDs', '', 'Comma-separated IDs of calendars to check for clashes (your club + other clubs + uni). You must be subscribed to them'],
-  ['Web App URL', '', 'Optional. URL of the deployed web app (Deploy > New deployment > Web app). Adds a "Mark done" link to each Discord reminder'],
-  ['Tag: Semester 1', '', 'Discord forum tag ID for events in semester 1. Create the tag in the forum channel first, then paste its ID here. Tags are applied when an event\'s post is created and cannot be changed afterwards by the script.'],
-  ['Tag: Semester 2', '', 'Discord forum tag ID applied to posts for events in semester 2.'],
-  ['Tag: 2026', '', 'Discord forum tag ID for events in 2026. Add a row named "Tag: <year>" for each new year (the script adds a blank one for you when it needs it).'],
-  ['Tag: 2027', '', 'Discord forum tag ID for events in 2027.'],
-  ['Tag: 2028', '', 'Discord forum tag ID for events in 2028.'],
+  ['Root Folder ID', '', 'Required. ID of your top-level "events" folder (the long string at the end of its Drive URL). Every event gets a folder inside it.'],
+  ['Event Details Template ID', '', 'Optional. Google Doc. May contain {{EVENT_NAME}} {{DATE}} {{START_TIME}} {{END_TIME}} {{VENUE}} and {{TIMELINE}}. Blank = no Event Details doc (and no Timeline tab).'],
+  ['Slides Template ID', '', 'Optional. Google Slides. Same placeholders (except {{TIMELINE}}). Blank = no Slides.'],
+  ['Feedback Form Template ID', '', 'Optional. Google Form. Placeholders work in title and description. Blank = no feedback form.'],
+  ['Catering Order Template ID', '', 'Optional. Google Sheet copied into every event folder (ignore it if an event needs no catering). Blank = no Catering Order sheet.'],
+  ['Discord Webhook URL', '', 'Optional. Webhook of your forum channel (Channel settings > Integrations > Webhooks). Blank = no Discord posts, reminders or Tasks post.'],
+  ['Discord Server ID', '', 'Optional. Right-click your server > Copy Server ID (needs Developer Mode). Used to build thread links. Blank = no Discord Thread links.'],
+  ['Club Calendar ID', '', 'Optional. Calendar your events get added to (Calendar settings > Integrate calendar > Calendar ID). Blank = no calendar entry for the event.'],
+  ['Task Calendar ID', '', 'Optional. Calendar that gets one all-day entry per task (recommended: a separate calendar, e.g. "Club Tasks"). Blank = use the Club Calendar (both blank = no task entries).'],
+  ['Clash Calendar IDs', '', 'Optional. Comma-separated IDs of calendars to check for clashes (your club + other clubs + uni). You must be subscribed to them. Blank = only the Known External Events tab and other rows are checked.'],
+  ['Web App URL', '', 'Optional. URL of the deployed web app (Deploy > New deployment > Web app). Adds a "Mark done" link to each Discord reminder. Blank = no Mark done links.'],
+  ['Tag: Semester 1', '', 'Optional. Discord forum tag ID for events in semester 1. Create the tag in the forum channel first, then paste its ID here. Tags are applied when an event\'s post is created and cannot be changed afterwards by the script.'],
+  ['Tag: Semester 2', '', 'Optional. Discord forum tag ID applied to posts for events in semester 2.'],
+  ['Tag: 2026', '', 'Optional. Discord forum tag ID for events in 2026. Add a row named "Tag: <year>" for each new year (the script adds a blank one for you when it needs it).'],
+  ['Tag: 2027', '', 'Optional. Discord forum tag ID for events in 2027.'],
+  ['Tag: 2028', '', 'Optional. Discord forum tag ID for events in 2028.'],
   ['Tasks Thread ID', '', 'Filled in by the script: the ID of the "Tasks" forum post (Events > Create / refresh Tasks post in Discord). Its message lists the next 20 tasks and is edited every morning around 8am. Clear this cell to have a new post made.'],
-  ['Public Events Webhook URL', '', 'Optional. Webhook of the PUBLIC channel that should list upcoming events (a normal text channel; Channel settings > Integrations > Webhooks). Used by Events > Create / refresh public events list.'],
+  ['Public Events Webhook URL', '', 'Optional. Webhook of the PUBLIC channel that should list upcoming events (a normal text channel; Channel settings > Integrations > Webhooks). Used by Events > Create / refresh public events list. Blank = no public list.'],
   ['Public Events Message ID', '', 'Filled in by the script: the ID of the public events message, which is edited every morning around 8am. Clear this cell to have a new message posted.'],
-  ['Public Events Days Ahead', '14', 'How many days ahead the public list looks (14 = the next two weeks).'],
-  ['Public Events Max', '10', 'The most events the public list shows (up to 25).'],
-  ['Reminder Lead Days', '7', 'Daily reminders list tasks due within this many days (and anything overdue)'],
+  ['Public Events Days Ahead', '14', 'Optional (default 14). How many days ahead the public list looks (14 = the next two weeks).'],
+  ['Public Events Max', '10', 'Optional (default 10). The most events the public list shows (up to 25).'],
+  ['Reminder Lead Days', '7', 'Optional (default 7). Daily reminders list tasks due within this many days (and anything overdue).'],
   ['Discord Events Server ID', '', 'Optional. ID of the PUBLIC Discord server where upcoming events are created as Discord events (right-click the server > Copy Server ID). Needs a Discord bot in that server with Create Events and Manage Events; its token is saved with Events > Set Discord bot token (kept in the script\'s private storage, not in this sheet). Blank = feature off.'],
-  ['Discord Events Days Ahead', '14', 'Events are created on the public Discord server once they are this many days away (14 = two weeks). Events without a Start Time are skipped.'],
+  ['Discord Events Days Ahead', '14', 'Optional (default 14). Events are created on the public Discord server once they are this many days away (14 = two weeks). Events without a Start Time are skipped.'],
 ];
 
 // ---------------------------------------------------------------- menu
@@ -291,7 +291,7 @@ function setupSheets() {
   );
 }
 
-const HELP_VERSION = '2026-12-04e';
+const HELP_VERSION = '2026-12-04f';
 const HELP_LINES = [
  [
   "Club Event Manager - how to use this sheet",
@@ -314,7 +314,7 @@ const HELP_LINES = [
   "p"
  ],
  [
-  "2. Config tab: fill in the root Drive folder ID, the four template IDs, the Discord webhook URL and server ID, the calendar IDs, and the Discord forum tag IDs (Tag: Semester 1, Tag: Semester 2 and one per year). Each row has a note saying where to find the value.",
+  "2. Config tab: only the root Drive folder ID is required. Everything else is optional - fill in what you use (template IDs, Discord webhook URL and server ID, calendar IDs, Discord forum tag IDs). Each row's note starts with Required or Optional, says where to find the value and what happens if it is blank.",
   "p"
  ],
  [
@@ -338,7 +338,7 @@ const HELP_LINES = [
   "h2"
  ],
  [
-  "1. On the Events tab add a row: Event Name, Date, Start Time, End Time, Venue and Event Officers Discord IDs. A Catering Order sheet is always created - if the event needs no catering, just don't use it. Leave Status blank. Semester is optional. Tentative Bookings, Type, Sponsor, Collaborators and Notes / Comments are for the committee - the script doesn't use them.",
+  "1. On the Events tab add a row: Event Name, Date, Start Time, End Time, Venue and Event Officers Discord IDs. If a Catering Order template is set, a Catering Order sheet is made for every event - if the event needs no catering, just don't use it. Leave Status blank. Semester is optional. Tentative Bookings, Type, Sponsor, Collaborators and Notes / Comments are for the committee - the script doesn't use them.",
   "p"
  ],
  [
@@ -370,7 +370,7 @@ const HELP_LINES = [
   "p"
  ],
  [
-  "- Event Details (Google Doc), Slides and Post Event Feedback Form copied from your templates, plus the Catering Order sheet (always created; ignore it if there is no catering). Placeholders inside them are filled in (see Placeholders below). Templates are never changed.",
+  "- Event Details (Google Doc), Slides, Post Event Feedback Form and Catering Order sheet copied from your templates - only those whose template ID is set on Config (no template = no file, and no link in Discord). If a template can't be opened it is skipped with a warning and everything else still goes ahead. Placeholders inside them are filled in (see Placeholders below). Templates are never changed. A template added to Config later is copied in the next time you run Update selected event.",
   "p"
  ],
  [
@@ -482,7 +482,7 @@ const HELP_LINES = [
   "p"
  ],
  [
-  "- Date, start time, end time, venue: the text is swapped inside the Event Details doc (every tab), Slides, Catering Order and Feedback Form; the folder is renamed and moved; task due dates, the Timeline tab and all calendar entries move.",
+  "- Date, start time, end time, venue: the text is swapped inside whichever of the Event Details doc (every tab), Slides, Catering Order and Feedback Form the event has; the folder is renamed and moved; task due dates, the Timeline tab and all calendar entries move.",
   "p"
  ],
  [
@@ -817,7 +817,12 @@ function createSelectedEvent() {
       ui.alert('This event has already been created (Status: ' + ev['Status'] + '). Use "Update selected event" if you changed something.');
       return;
     }
-    requireConfig_(cfg, ['Root Folder ID', 'Event Details Template ID', 'Slides Template ID', 'Feedback Form Template ID', 'Catering Order Template ID']);
+    if (!cfg['Root Folder ID']) {
+      ui.alert('Root Folder ID needed',
+        'Nothing was created. Paste the ID of your top-level events folder (the long string at the end of its Drive URL) ' +
+        'into "Root Folder ID" on the Config tab, then run Create selected event again.', ui.ButtonSet.OK);
+      return;
+    }
 
     const clashes = findClashes_(cfg, ev, row, null);
     if (clashes.length) {
@@ -860,27 +865,17 @@ function createSelectedEvent() {
     set_(sheet, row, map, 'Folder', folder.getUrl());
     set_(sheet, row, map, 'Event ID', folder.getId());
 
-    // files
-    const detailsFile = copyIfMissing_(folder, 'Event Details', cfg['Event Details Template ID']);
-    const slidesFile = copyIfMissing_(folder, 'Slides', cfg['Slides Template ID']);
-    const formFile = copyIfMissing_(folder, 'Post Event Feedback Form', cfg['Feedback Form Template ID']);
-    const cateringFile = copyIfMissing_(folder, 'Catering Order', cfg['Catering Order Template ID']);
-
-    replaceInDoc_(detailsFile.getId(), vars);
-    replaceInSlides_(slidesFile.getId(), vars);
-    replaceInForm_(formFile.getId(), vars);
-    replaceInSheet_(cateringFile.getId(), vars);
-
-    set_(sheet, row, map, 'Event Details', detailsFile.getUrl());
-    set_(sheet, row, map, 'Slides', slidesFile.getUrl());
-    set_(sheet, row, map, 'Feedback Form', formFile.getUrl());
+    // files: one per template that is set on Config (no template ID = no file)
+    const made = copyTemplates_(cfg, folder, vars, null);
+    made.files.forEach(f => set_(sheet, row, map, f.column, f.url));
+    const fileUrl = col => { const f = made.files.filter(x => x.column === col)[0]; return f ? f.url : ''; };
+    const fileNote = made.problems.length ? '\n\n' + made.problems.join('\n') : '';
     // remember the exact text written into the documents so a later update can swap it reliably
     setText_(sheet, row, map, 'Applied Date', vars['{{DATE}}']);
     setText_(sheet, row, map, 'Applied Start', vars['{{START_TIME}}']);
     setText_(sheet, row, map, 'Applied End', vars['{{END_TIME}}']);
     setText_(sheet, row, map, 'Applied Venue', vars['{{VENUE}}']);
     setText_(sheet, row, map, 'Applied Officers', officerIds_(ev).join(',') || '-');
-    set_(sheet, row, map, 'Catering Order', cateringFile.getUrl());
 
     // timeline
     guard_('building the timeline');
@@ -891,7 +886,10 @@ function createSelectedEvent() {
       const r = syncTaskCalendar_(cfg, folder.getId(), name, folder.getUrl());
       if (r && r.problems.length) calNote = '\n\nTask calendar entries: ' + r.problems.join('; ');
     } catch (e) { calNote = '\n\nTask calendar entries failed: ' + e.message; }
-    writeTimelineTab_(detailsFile.getId(), timeline);
+    if (idFromUrl_(fileUrl('Event Details'))) {
+      try { writeTimelineTab_(idFromUrl_(fileUrl('Event Details')), timeline); }
+      catch (e) { calNote += '\n\nThe Timeline tab of the Event Details doc failed: ' + e.message; }
+    }
 
     // calendar
     guard_('adding the calendar entry');
@@ -910,8 +908,8 @@ function createSelectedEvent() {
     if (cfg['Discord Webhook URL'] && !ev['Thread ID']) {
       try {
         const links = {
-          folder: folder.getUrl(), details: detailsFile.getUrl(), slides: slidesFile.getUrl(),
-          form: formFile.getUrl(), catering: cateringFile.getUrl(),
+          folder: folder.getUrl(), details: fileUrl('Event Details'), slides: fileUrl('Slides'),
+          form: fileUrl('Feedback Form'), catering: fileUrl('Catering Order'),
         };
         const threadId = createDiscordPost_(cfg, ev, name, links, timeline, appliedTags);
         set_(sheet, row, map, 'Thread ID', threadId);
@@ -939,8 +937,8 @@ function createSelectedEvent() {
       }
     }
 
-    log_('create', name, '', /failed/i.test(discordNote) || calNote ? 'ok with problems' : 'ok', (discordNote + calNote).trim());
-    ui.alert('Event created: ' + dateStr + ' ' + name + discordNote + calNote);
+    log_('create', name, '', /failed/i.test(discordNote) || calNote || fileNote ? 'ok with problems' : 'ok', (fileNote + discordNote + calNote).trim());
+    ui.alert('Event created: ' + dateStr + ' ' + name + fileNote + discordNote + calNote);
   } catch (e) {
     log_('create', '', '', 'FAILED', e.message);
     ui.alert('Something went wrong part-way:\n\n' + e.message +
@@ -978,7 +976,7 @@ function updateSelectedEvent() {
     // ---- work out what has changed since the event was created / last updated
     const nameChanged = oldName !== name;
     const dateChanged = !!oldFolderDate && fmt_(oldFolderDate, 'yyyy-MM-dd') !== newDateStr;
-    const needCateringFile = !ev['Catering Order'];                  // events made before catering became automatic
+    const missingFiles = templatesToCopy_(cfg, ev);                    // templates set on Config since the event was created
     const fp = updateFingerprint_(ev, name);
     let prog = { fp: fp, done: [] };
     try {
@@ -997,7 +995,7 @@ function updateSelectedEvent() {
 
     const discordEventChanged = discordEventsOn_(cfg) && !!ev['Discord Event ID'] &&
       String(ev['Applied Discord Event'] || '') !== String(discordEventPayload_(ev).fp || '');
-    const nothing = !plan.changes.length && !plan.warnings.length && !nameChanged && !needCateringFile && !resuming &&
+    const nothing = !plan.changes.length && !plan.warnings.length && !nameChanged && !missingFiles.length && !resuming &&
       !officersAdded.length && !officersRemoved.length && oldFolderName === folderNameNow && !discordEventChanged;
     if (nothing) { ui.alert('Nothing has changed since this event was created or last updated.'); return; }
 
@@ -1021,7 +1019,7 @@ function updateSelectedEvent() {
     const msg = [];
     if (plan.changes.length) msg.push('Text to be replaced in your documents:', '', ...previewChanges_(plan.changes, targets), '');
     if (nameChanged) msg.push('• Name: "' + oldName + '" → "' + name + '" (folder, tasks, calendar and Discord are updated; text inside documents is not)', '');
-    if (needCateringFile) msg.push('• This event has no Catering Order yet: one is added (an existing "Catering Order" file in the folder is reused).', '');
+    if (missingFiles.length) msg.push('• Added from templates: ' + missingFiles.map(t => t.column).join(', ') + ' (an existing file of the same name in the folder is reused).', '');
     if (officersAdded.length || officersRemoved.length) {
       msg.push('• Officers: ' + (officersAdded.length ? officersAdded.length + ' added' : '') + (officersAdded.length && officersRemoved.length ? ', ' : '') + (officersRemoved.length ? officersRemoved.length + ' removed' : ''), '');
     }
@@ -1061,18 +1059,19 @@ function updateSelectedEvent() {
       return '✓ Folder: ' + folderNameNow;
     });
 
-    // ---- catering file for events made before it was automatic (created or reused, never deleted)
-    let cateringAdded = false;
-    step('Catering Order', () => {
-      if (!needCateringFile) return '';
-      requireConfig_(cfg, ['Catering Order Template ID']);
-      const existed = folder.getFilesByName('Catering Order').hasNext();
-      const file = copyIfMissing_(folder, 'Catering Order', cfg['Catering Order Template ID']);
-      if (!existed) replaceInSheet_(file.getId(), placeholderValues_(ev));
-      set_(sheet, row, map, 'Catering Order', file.getUrl());
-      ev['Catering Order'] = file.getUrl();
-      cateringAdded = true;
-      return existed ? '⚠ Catering Order: an existing file was reused as it was - check its date, time and venue' : '✓ Catering Order: created';
+    // ---- files whose template was set after the event was created (created or reused, never deleted)
+    const filesAdded = [];
+    step('Files', () => {
+      if (!missingFiles.length) return '';
+      const made = copyTemplates_(cfg, folder, placeholderValues_(ev), ev);
+      made.files.forEach(f => {
+        set_(sheet, row, map, f.column, f.url);
+        ev[f.column] = f.url;
+        filesAdded.push(f.column);
+      });
+      const lines = made.files.filter(f => !f.note).map(f => '✓ ' + f.column + ': added').concat(made.problems);
+      if (made.problems.length) failed = true;
+      return lines.join('\n');
     });
 
     // ---- remaining tasks: recalculate due dates from the offsets
@@ -1139,7 +1138,7 @@ function updateSelectedEvent() {
       step('Discord', () => {
         const notes = plan.changes.map(c => c.label + ': ' + (c.old || '(blank)') + ' → ' + (c.new || '(blank)'));
         if (nameChanged) notes.push('Name: ' + oldName + ' → ' + name);
-        if (cateringAdded) notes.push('Catering order sheet added');
+        filesAdded.forEach(c => notes.push(c + ' added'));
         if (officersAdded.length) notes.push('Officers added: ' + officersAdded.map(u => '<@' + u + '>').join(' '));
         if (officersRemoved.length) notes.push('Officers removed: ' + officersRemoved.map(u => '<@' + u + '>').join(' '));
         if (!notes.length) notes.push('Details refreshed.');
@@ -2436,8 +2435,8 @@ function updateCalendarEvent_(cfg, ev) {
 
 function linksFromEvent_(ev) {
   return {
-    folder: ev['Folder'], details: ev['Event Details'], slides: ev['Slides'],
-    form: ev['Feedback Form'], catering: ev['Catering Order'] || '',
+    folder: ev['Folder'] || '', details: ev['Event Details'] || '', slides: ev['Slides'] || '',
+    form: ev['Feedback Form'] || '', catering: ev['Catering Order'] || '',
   };
 }
 
@@ -2446,12 +2445,12 @@ function buildDiscordContent_(ev, name, links, timeline) {
     '**' + name + '**',
     ':calendar: ' + fmt_(ev['Date'], 'EEEE d MMMM yyyy') + timeRange_(ev) + (ev['Venue'] ? '  |  :round_pushpin: ' + ev['Venue'] : ''),
     '',
-    ':file_folder: [Event folder](<' + links.folder + '>)',
-    ':page_facing_up: [Event Details](<' + links.details + '>)',
-    ':bar_chart: [Slides](<' + links.slides + '>)',
-    ':clipboard: [Feedback form](<' + links.form + '>)',
   ];
-  if (links.catering) lines.push(':fork_and_knife: [Catering order](<' + links.catering + '>)');
+  // only files that exist (each template is optional)
+  [[':file_folder:', 'Event folder', links.folder], [':page_facing_up:', 'Event Details', links.details],
+   [':bar_chart:', 'Slides', links.slides], [':clipboard:', 'Feedback form', links.form],
+   [':fork_and_knife:', 'Catering order', links.catering]]
+    .forEach(l => { if (l[2]) lines.push(l[0] + ' [' + l[1] + '](<' + l[2] + '>)'); });
   const officers = officerIds_(ev);
   if (officers.length) lines.push('', ':busts_in_silhouette: **Officers:** ' + officers.map(u => '<@' + u + '>').join(' '));
   lines.push('', '**Timeline**');
@@ -2585,6 +2584,45 @@ function copyIfMissing_(folder, name, templateId) {
   const it = folder.getFilesByName(name);
   if (it.hasNext()) return it.next();
   return retry_(() => DriveApp.getFileById(templateId).makeCopy(name, folder), 'copy ' + name, true);
+}
+
+/** The files copied from templates. Each is optional: no template ID on Config = no file and no link. */
+const TEMPLATE_FILES = [
+  { column: 'Event Details', file: 'Event Details', key: 'Event Details Template ID', fill: 'replaceInDoc_' },
+  { column: 'Slides', file: 'Slides', key: 'Slides Template ID', fill: 'replaceInSlides_' },
+  { column: 'Feedback Form', file: 'Post Event Feedback Form', key: 'Feedback Form Template ID', fill: 'replaceInForm_' },
+  { column: 'Catering Order', file: 'Catering Order', key: 'Catering Order Template ID', fill: 'replaceInSheet_' },
+];
+
+/** Template files this event should get: its template is set and (when ev is given) its column is still blank. */
+function templatesToCopy_(cfg, ev) {
+  return TEMPLATE_FILES.filter(t => cfg[t.key] && !(ev && ev[t.column]));
+}
+
+/**
+ * Copies each template that is set into the folder (an existing file of the same name is reused as it is) and fills in
+ * placeholders in new copies. A template that can't be opened is skipped with a warning; the others still go ahead.
+ * ev given = only files the event doesn't have a link for yet (Update).
+ */
+function copyTemplates_(cfg, folder, vars, ev) {
+  const fills = { replaceInDoc_: replaceInDoc_, replaceInSlides_: replaceInSlides_, replaceInForm_: replaceInForm_, replaceInSheet_: replaceInSheet_ };
+  const out = { files: [], problems: [] };
+  templatesToCopy_(cfg, ev).forEach(t => {
+    let file;
+    const existed = folder.getFilesByName(t.file).hasNext();
+    try { file = copyIfMissing_(folder, t.file, cfg[t.key]); }
+    catch (e) { out.problems.push('⚠ ' + t.column + ': the template could not be opened, so no file was made (' + e.message + '). Check ' + t.key + ' on the Config tab.'); return; }
+    let note = '';
+    // on Update a file already in the folder may hold old text; on Create (a re-run after a failure) filling again is harmless
+    if (existed && ev) note = 'an existing file was reused as it was - check its date, time and venue';
+    else {
+      try { fills[t.fill](file.getId(), vars); }
+      catch (e) { note = 'copied, but filling in placeholders failed (' + e.message + ')'; }
+    }
+    out.files.push({ column: t.column, url: file.getUrl(), existed: existed, note: note });
+    if (note) out.problems.push('⚠ ' + t.column + ': ' + note);
+  });
+  return out;
 }
 
 function idFromUrl_(url) {
@@ -3020,7 +3058,7 @@ function addConfigTagRows_(labels) {
   labels.forEach(l => {
     const key = 'Tag: ' + l;
     if (have.indexOf(key) >= 0) return;
-    sh.appendRow([key, '', 'Discord forum tag ID. Create a tag named "' + l + '" in the forum channel, then paste its ID here.']);
+    sh.appendRow([key, '', 'Optional. Discord forum tag ID. Create a tag named "' + l + '" in the forum channel, then paste its ID here.']);
     sh.getRange(sh.getLastRow(), 2).setNumberFormat('@');
   });
 }
