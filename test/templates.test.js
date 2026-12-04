@@ -170,6 +170,27 @@ test('Update makes the Discord post when the webhook was set after the event was
   assert.match(s.h.alerts.pop(), /Nothing has changed/);
 });
 
+test('Post Ping Role IDs are pinged when the post is made, but not when it is edited', () => {
+  const s = setup();
+  setConfig(s.h, {
+    'Root Folder ID': s.d.root.getId(), 'Discord Webhook URL': 'https://discord.com/api/webhooks/1/abc',
+    'Tag: Semester 1': '100000000000000001', 'Tag: 2027': '100000000000000002',
+    'Post Ping Role IDs': '300000000000000001, 300000000000000002',
+  });
+  s.add({ 'Event Name': 'Quiz Night', 'Date': new Date(2027, 2, 12), 'Venue': 'Hall' });
+  s.h.ctx.createSelectedEvent();
+  const post = s.h.fetches.find(f => f.method === 'post' && f.payload && f.payload.thread_name);
+  assert.match(post.payload.content, /<@&300000000000000001> <@&300000000000000002>/);
+  assert.deepStrictEqual(Array.from(post.payload.allowed_mentions.roles), ['300000000000000001', '300000000000000002']);
+
+  s.add({ 'Venue': 'Library' });
+  s.h.answer('YES');
+  s.h.ctx.updateSelectedEvent();
+  const edit = s.h.fetches.find(f => f.method === 'patch');
+  assert.match(edit.payload.content, /<@&300000000000000001>/);
+  assert.ok(!edit.payload.allowed_mentions.roles, 'edits do not ping the roles again');
+});
+
 test('Update stops without posting when a tag ID is missing and the user says NO', () => {
   const s = setup();
   setConfig(s.h, { 'Root Folder ID': s.d.root.getId() });

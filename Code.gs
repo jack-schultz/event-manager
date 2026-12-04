@@ -170,6 +170,7 @@ const CONFIG_GROUPS = [
     ['Club Calendar ID', '', 'Optional. Calendar your events get added to (Calendar settings > Integrate calendar > Calendar ID). Blank = no calendar entry for the event.'],
     ['Task Calendar ID', '', 'Optional. Calendar that gets one all-day entry per task (recommended: a separate calendar, e.g. "Club Tasks"). Blank = use the Club Calendar (both blank = no task entries).'],
     ['Clash Calendar IDs', '', 'Optional. Comma-separated IDs of calendars to check for clashes (your club + other clubs + uni). You must be subscribed to them. Blank = only the Known External Events tab and other rows are checked.'],
+    ['Post Ping Role IDs', '', 'Optional. Discord role IDs to @mention in each new event\'s forum post, separated by commas (Server Settings > Roles > right-click > Copy Role ID). They are pinged once, when the post is made; later edits to the post do not ping again. Blank = no roles pinged.'],
     ['Web App URL', '', 'Optional. URL of the deployed web app (Deploy > New deployment > Web app). Adds a "Mark done" link to each Discord reminder. Blank = no Mark done links.'],
     ['Semester Start Months', '1,7', 'Optional (default 1,7). Months your semesters start, comma-separated (1 = January). 1,7 = Jan-Jun is semester 1 and Jul-Dec is semester 2; 2,7 or trimesters 2,6,10 also work. Months before the first start count as the last semester. Type none for no Sem folders and no semester tags (event folders go straight into the year folder). Decides the Sem folder and the Discord semester tag; the Semester column on Events overrides it per event.'],
     ['Tag: Semester 1', '', 'Optional. Discord forum tag ID for events in semester 1. Create the tag in the forum channel first, then paste its ID here. Tags are applied when an event\'s post is created and cannot be changed afterwards by the script.'],
@@ -311,7 +312,7 @@ function setupSheets() {
   );
 }
 
-const HELP_VERSION = '2026-12-04o';
+const HELP_VERSION = '2026-12-04p';
 const HELP_LINES = [
  [
   "Club Event Manager - how to use this sheet",
@@ -406,7 +407,7 @@ const HELP_LINES = [
   "p"
  ],
  [
-  "- A post in your Discord forum channel with the semester and year tags, links, the date and venue, the officers and the timeline.",
+  "- A post in your Discord forum channel with the semester and year tags, links, the date and venue, the officers, the roles in Config > Post Ping Role IDs (pinged once, when the post is made) and the timeline.",
   "p"
  ],
  [
@@ -2566,7 +2567,7 @@ function linksFromEvent_(ev) {
   };
 }
 
-function buildDiscordContent_(ev, name, links, timeline) {
+function buildDiscordContent_(ev, name, links, timeline, roles) {
   const lines = [
     '**' + name + '**',
     ':calendar: ' + fmt_(ev['Date'], 'EEEE d MMMM yyyy') + timeRange_(ev) + (ev['Venue'] ? '  |  :round_pushpin: ' + ev['Venue'] : ''),
@@ -2579,6 +2580,7 @@ function buildDiscordContent_(ev, name, links, timeline) {
     .forEach(l => { if (l[2]) lines.push(l[0] + ' [' + l[1] + '](<' + l[2] + '>)'); });
   const officers = officerIds_(ev);
   if (officers.length) lines.push('', ':busts_in_silhouette: **Officers:** ' + officers.map(u => '<@' + u + '>').join(' '));
+  if (roles && roles.length) lines.push('', ':loudspeaker: ' + roles.map(r => '<@&' + r + '>').join(' '));
   lines.push('', '**Timeline**');
   timeline.forEach(t => lines.push('• ' + fmt_(t.due, 'EEE d MMM') + ' — ' + t.task + (t.owner ? ' (' + t.owner + ')' : '')));
   return lines.join('\n').slice(0, 2000);
@@ -2617,9 +2619,9 @@ function createDiscordPost_(cfg, ev, name, links, timeline, appliedTags) {
     contentType: 'application/json',
     payload: JSON.stringify({
       thread_name: (fmt_(ev['Date'], 'yyyy-MM-dd') + ' ' + name).slice(0, 100),
-      content: buildDiscordContent_(ev, name, links, timeline),
+      content: buildDiscordContent_(ev, name, links, timeline, postPingRoles_(cfg)),
       flags: 4,
-      allowed_mentions: { parse: [], users: officerIds_(ev) },
+      allowed_mentions: { parse: [], users: officerIds_(ev), roles: postPingRoles_(cfg) },
       applied_tags: (appliedTags || []).slice(0, 5),
     }),
   });
@@ -2637,7 +2639,8 @@ function editDiscordPost_(cfg, ev, name, timeline) {
     {
       method: 'patch',
       contentType: 'application/json',
-      payload: JSON.stringify({ content: buildDiscordContent_(ev, name, linksFromEvent_(ev), timeline), allowed_mentions: { parse: [], users: officerIds_(ev) } }),
+      // roles stay in the text but are not allowed to ping again (only the new post pings them)
+      payload: JSON.stringify({ content: buildDiscordContent_(ev, name, linksFromEvent_(ev), timeline, postPingRoles_(cfg)), allowed_mentions: { parse: [], users: officerIds_(ev) } }),
     },
     { retry5xx: true }
   );
@@ -3209,6 +3212,11 @@ function postEventMessage_(cfg, threadId, officers, content, mentions) {
   const users = ((mentions && mentions.users) || []).concat(officers).filter((v, i, a) => a.indexOf(v) === i);
   const text = officers.length ? content + '\n:busts_in_silhouette: ' + officers.map(u => '<@' + u + '>').join(' ') : content;
   postToThread_(cfg, threadId, text, { users: users, roles: (mentions && mentions.roles) || [] });
+}
+
+/** Config > Post Ping Role IDs: roles @mentioned when an event's forum post is made (max 10). */
+function postPingRoles_(cfg) {
+  return idsFrom_(cfg['Post Ping Role IDs']).slice(0, 10);
 }
 
 /** Thread id and officer IDs for an event, looked up in the Events tab. */
