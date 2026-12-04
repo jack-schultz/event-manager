@@ -120,6 +120,8 @@ Leave rows marked "Filled in by the script" blank. If you set up scheduled event
 
 This adds a "Mark done" link to each Discord reminder.
 
+This is useful as it sends a message in the thread when something is marked as done.
+
 1. In the Apps Script editor: **Deploy > New deployment > Select type: Web app**.
 2. **Execute as: Me**, **Who has access: Anyone**. Deploy and authorise.
 3. Copy the Web app URL (it must end in `/exec`) into **Web App URL** in Config.
