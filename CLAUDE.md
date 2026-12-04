@@ -5,7 +5,8 @@ Google Apps Script project **bound to a Google Sheet** that automates event admi
 
 ## Files
 - `Code.gs` – the whole script (single file, ~120 KB). **Source of truth.** The user pastes it over Code.gs in the Apps Script editor.
-- `appsscript.json` – manifest (V8, Advanced Docs service `Docs` v1 enabled).
+- `appsscript.json` – manifest (V8, Advanced Docs service `Docs` v1 enabled). Timezone is the user's (Adelaide); other clubs change it (README step 5, setup warns on script/sheet mismatch).
+- `LICENSE` – MIT. Shared with other clubs: keep club-specific values as examples/defaults (README "What's pre-filled").
 - `test/gas-stubs.js` – in-memory fakes of SpreadsheetApp, UrlFetchApp, Utilities, PropertiesService, etc. Loads Code.gs into a `vm` context.
 - `test/*.test.js` – Node tests (`node:test`). Run `npm test` (syntax check + tests, TZ=Australia/Adelaide). No npm dependencies.
 
@@ -16,6 +17,7 @@ time-driven triggers, a web app for "Mark done" links). Never propose anything n
 - Events tab: one row per event (name, date, start/end time, venue, officers' Discord IDs, optional semester, status).
   Menu **Events**: Create / Update / Delete selected event, Re-sync task calendar, Send reminders now,
   Install daily reminders (8am), Create/refresh Tasks post, Create/refresh public events list, First-time setup.
+- Semesters: Config `Semester Start Months` (default `1,7`, `none` = no Sem folders/tags) via `semesterStarts_`/`semesterFor_(date, override, cfg)`.
 - **Create**: warns on date clashes (calendars + Known External Events tab + other rows), makes Drive folder
   `<root>/<year>/Sem <n>/yyyy-mm-dd <Event Name>`, copies up to 4 templates (Event Details doc, Slides, Feedback Form,
   Catering Order sheet – each only if its template ID is set; bad ID = skipped with ⚠; `TEMPLATE_FILES`/`copyTemplates_`), replaces `{{PLACEHOLDERS}}`, builds a timeline from **Timeline Template**
@@ -73,7 +75,7 @@ Type, Sponsor, Collaborators, Notes / Comments) and green divider columns "<- Ma
 - Bound scripts copy with the sheet, but triggers, web-app deployment, authorization and Script Properties do not.
 - Testing: no Apps Script runtime locally. Values created inside the vm are cross-realm – compare arrays with
   `Array.from(...)`, and the real `Date` is passed into the context so `instanceof Date` works.
-- Real Google/Discord behaviour is **untested**; first real run should use a test channel/calendar/folder.
+- Tested for real by the user as features were built; new clubs should still do their first run against a test channel/calendar/folder.
 
 ## Working style
 Concise answers. Say what changed and how to apply it (paste over Code.gs, save, reload the sheet, run First-time setup

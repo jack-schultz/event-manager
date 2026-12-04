@@ -65,11 +65,11 @@ const HEADER_NOTES = {
   "Tentative Bookings": "Optional, for your own notes (e.g. rooms or dates held but not confirmed). Not used by the script.",
   "Venue": "Pick from the dropdown - add new venues to the Locations list on the Dropdown Options tab. Used as {{VENUE}} and as the calendar location. Changed later? Run Update selected event.",
   "Event Officers Discord IDs": "Discord user IDs of the officers organising this event, separated by commas (can be blank; the first 10 are used). They are @mentioned in every Discord notification for the event. Keep this column as Plain text. After changing it, run Update selected event to announce who was added or removed. (Discord: turn on Developer Mode, right-click a person > Copy User ID.)",
-  "Type": "Optional. What kind of event it is (dropdown). Not used by the script.",
+  "Type": "Optional. What kind of event it is (dropdown). Not used by the script. The list is pre-filled with example types from the script (EVENT_TYPES in Code.gs); First-time setup resets the dropdown to that list, so change it there.",
   "Sponsor": "Optional. Pick from the dropdown - add new sponsors to the Sponsors list on the Dropdown Options tab. Not used by the script.",
   "Collaborators": "Optional. Other clubs running the event with you. Pick from the dropdown (the Collaborators list on the Dropdown Options tab) or type your own. Not used by the script.",
   "Notes / Comments": "Optional free text for the committee. Not used by the script.",
-  "Semester (optional)": "Leave blank for the default (Jan-Jun = semester 1, Jul-Dec = semester 2). Type 1 or 2 to override. Decides the Sem folder and the Discord semester tag. Changed later? Run Update selected event to move the folder.",
+  "Semester (optional)": "Leave blank to use Config > Semester Start Months (default 1,7: Jan-Jun = semester 1, Jul-Dec = semester 2). Type a semester number to override. Ignored when Semester Start Months is none. Decides the Sem folder and the Discord semester tag. Changed later? Run Update selected event to move the folder.",
   "Status": "Leave blank until the event is created - the script then sets Created. Choose Done, Cancelled or Archived to stop its Discord reminders (no files are deleted). Cancelled also deletes its event on the public Discord server (at the next 8am run, or use Events > Sync Discord events now).",
   "<- Manual": "Divider. The columns to the left are yours to fill in.",
   "Auto ->": "Divider. The columns to the right are filled in by the script - leave them alone.",
@@ -111,7 +111,7 @@ const HEADER_NOTES = {
   "Discord Roles": "Discord role IDs @mentioned next to this task in reminders, comma-separated, can be blank. Keep as Plain text."
  },
  "Timeline Template": {
-  "Task": "The task name. Every new event gets one task per row here. Renaming a task here doesn't rename it on events that already exist.",
+  "Task": "The task name. Every new event gets one task per row here. First-time setup fills in 7 example tasks when this tab is empty - replace them with your club's own. Renaming a task here doesn't rename it on events that already exist.",
   "Offset Days": "Days relative to the event date. Negative = before (-7 = a week before), positive = after (1 = the day after).",
   "Owner": "Who is responsible - free text, shown in reminders, the timeline and the calendar entry.",
   "Calendar Title": "Title of the task's calendar entry, e.g. [POST] {{EVENT_NAME}}. {{EVENT_NAME}} (or <event name>) becomes the event's name.",
@@ -158,6 +158,7 @@ const CONFIG_GROUPS = [
     ['Task Calendar ID', '', 'Optional. Calendar that gets one all-day entry per task (recommended: a separate calendar, e.g. "Club Tasks"). Blank = use the Club Calendar (both blank = no task entries).'],
     ['Clash Calendar IDs', '', 'Optional. Comma-separated IDs of calendars to check for clashes (your club + other clubs + uni). You must be subscribed to them. Blank = only the Known External Events tab and other rows are checked.'],
     ['Web App URL', '', 'Optional. URL of the deployed web app (Deploy > New deployment > Web app). Adds a "Mark done" link to each Discord reminder. Blank = no Mark done links.'],
+    ['Semester Start Months', '1,7', 'Optional (default 1,7). Months your semesters start, comma-separated (1 = January). 1,7 = Jan-Jun is semester 1 and Jul-Dec is semester 2; 2,7 or trimesters 2,6,10 also work. Months before the first start count as the last semester. Type none for no Sem folders and no semester tags (event folders go straight into the year folder). Decides the Sem folder and the Discord semester tag; the Semester column on Events overrides it per event.'],
     ['Tag: Semester 1', '', 'Optional. Discord forum tag ID for events in semester 1. Create the tag in the forum channel first, then paste its ID here. Tags are applied when an event\'s post is created and cannot be changed afterwards by the script.'],
     ['Tag: Semester 2', '', 'Optional. Discord forum tag ID applied to posts for events in semester 2.'],
     ['Tag: 2026', '', 'Optional. Discord forum tag ID for events in 2026. Add a row named "Tag: <year>" for each new year (the script adds a blank one for you when it needs it).'],
@@ -293,12 +294,11 @@ function setupSheets() {
 
   notify_(
     'Tabs created.\n\nNext: fill in the Config tab, then add an event row on the Events tab, ' +
-    'click anywhere in that row and use Events > Create selected event.\n\n' +
-    'Also check File > Settings: set the time zone of this spreadsheet to Adelaide.'
+    'click anywhere in that row and use Events > Create selected event.\n\n' + timeZoneMessage_(ss)
   );
 }
 
-const HELP_VERSION = '2026-12-04h';
+const HELP_VERSION = '2026-12-04i';
 const HELP_LINES = [
  [
   "Club Event Manager - how to use this sheet",
@@ -373,7 +373,7 @@ const HELP_LINES = [
   "h2"
  ],
  [
-  "- Drive folder: events / year / Sem n / yyyy-mm-dd Event Name. Jan-Jun is semester 1 and Jul-Dec is semester 2, unless you set the Semester column. If a year already has an old-style \"semester n\" folder it is reused as it is (not renamed).",
+  "- Drive folder: events / year / Sem n / yyyy-mm-dd Event Name. Semesters follow Config > Semester Start Months (default 1,7: Jan-Jun is semester 1, Jul-Dec semester 2) unless you set the Semester column; with Semester Start Months = none there are no Sem folders and the event folder goes straight into the year folder. If a year already has an old-style \"semester n\" folder it is reused as it is (not renamed).",
   "p"
  ],
  [
@@ -441,7 +441,7 @@ const HELP_LINES = [
   "p"
  ],
  [
-  "- Forum tags: new posts are tagged with the event's semester and year, using the tag IDs in the Config rows named \"Tag: Semester 1\", \"Tag: Semester 2\", \"Tag: 2027\" and so on. If a year (or semester) has no tag ID yet, Create stops and asks you to make the tag in Discord and paste its ID into the Config row it has just added. Tags are set when the post is created; Discord does not let the script change them afterwards, so Update leaves them alone.",
+  "- Forum tags: new posts are tagged with the event's semester and year, using the tag IDs in the Config rows named \"Tag: Semester 1\", \"Tag: Semester 2\", \"Tag: 2027\" and so on (no semester tag when Semester Start Months = none). If a year (or semester) has no tag ID yet, Create stops and asks you to make the tag in Discord and paste its ID into the Config row it has just added. Tags are set when the post is created; Discord does not let the script change them afterwards, so Update leaves them alone.",
   "p"
  ],
  [
@@ -501,7 +501,7 @@ const HELP_LINES = [
   "p"
  ],
  [
-  "- Semester: the folder moves to the right Sem folder.",
+  "- Semester (or Config > Semester Start Months): the folder moves to the right Sem folder (or into the year folder if semesters are switched off).",
   "p"
  ],
  [
@@ -662,6 +662,14 @@ const HELP_LINES = [
  ],
  [
   "- Events > First-time setup rebuilds this page when the instructions change, so make your own notes somewhere else.",
+  "p"
+ ],
+ [
+  "- Pre-filled examples - change them to suit your club: the Type dropdown list (set by the script; First-time setup resets it, so ask whoever maintains the script to change it), the 7 tasks on the Timeline Template (only added when that tab is empty), the \"Example …\" entries on Dropdown Options (only added when that tab is first made - replace them), Venue TBD / No Sponsors in empty Events rows, and the Config defaults (Public Events Days Ahead 14, Public Events Max 10, Reminder Lead Days 7, Discord Events Days Ahead 14, Semester Start Months 1,7, Tag rows for 2026-2028).",
+  "p"
+ ],
+ [
+  "- Privacy: the script runs as the Google account that installed it and uses that account's Drive, Calendar and Docs, so ideally that is a shared club account. Anyone who can edit this sheet can see the Discord webhook URLs on Config and could post with them, so share the sheet with the committee only. Mark done links work for anyone who has the link.",
   "p"
  ]
 ];
@@ -845,7 +853,7 @@ function createSelectedEvent() {
     let appliedTags = [];
     if (cfg['Discord Webhook URL'] && !ev['Thread ID']) {
       const missing = [];
-      tagLabelsFor_(ev).forEach(label => {
+      tagLabelsFor_(ev, cfg).forEach(label => {
         const id = idsFrom_(cfg['Tag: ' + label])[0];
         if (id) appliedTags.push(id); else missing.push(label);
       });
@@ -1018,7 +1026,7 @@ function updateSelectedEvent() {
 
     // ---- tags can't follow a change of year/semester
     if (oldFolderDate && cfg['Discord Webhook URL'] && ev['Thread ID'] &&
-        (fmt_(oldFolderDate, 'yyyy') !== fmt_(ev['Date'], 'yyyy') || semesterFor_(oldFolderDate, '') !== semesterFor_(ev['Date'], ev['Semester (optional)']))) {
+        (fmt_(oldFolderDate, 'yyyy') !== fmt_(ev['Date'], 'yyyy') || semesterFor_(oldFolderDate, '', cfg) !== semesterFor_(ev['Date'], ev['Semester (optional)'], cfg))) {
       plan.warnings.push('The Discord post keeps its original year/semester tags - this script cannot change tags on an existing post, so update them by hand in Discord.');
     }
 
@@ -2570,9 +2578,10 @@ function replaceInForm_(id, vars) {
 function ensureParentFolder_(cfg, date, semesterOverride) {
   const root = DriveApp.getFolderById(cfg['Root Folder ID']);
   const year = fmt_(date, 'yyyy');
-  // Default split: Jan-Jun = semester 1, Jul-Dec = semester 2. Use the "Semester (optional)" column to override.
-  const sem = semesterFor_(date, semesterOverride);
+  // Semesters come from Config > Semester Start Months (default Jan-Jun = 1, Jul-Dec = 2); the "Semester (optional)" column overrides.
+  const sem = semesterFor_(date, semesterOverride, cfg);
   const yearFolder = getOrCreateFolder_(root, year);
+  if (!sem) return yearFolder;                                    // Semester Start Months = none: no Sem folders
   // New name is "Sem n". An existing old-style "semester n" folder is reused (not renamed) so events don't end up split in two.
   for (const old of ['semester ' + sem, 'Semester ' + sem]) {
     if (!yearFolder.getFoldersByName('Sem ' + sem).hasNext() && yearFolder.getFoldersByName(old).hasNext()) {
@@ -3092,6 +3101,19 @@ function placeColumnAfter_(sheet, name, after) {
   sheet.moveColumns(sheet.getRange(1, c, sheet.getMaxRows(), 1), a + 1);   // index counts columns before the move
 }
 
+/** Setup message about time zones: all dates and times use the script's time zone, so it must match the club's and the sheet's. */
+function timeZoneMessage_(ss) {
+  const script = Session.getScriptTimeZone();
+  let sheet = '';
+  try { sheet = ss.getSpreadsheetTimeZone(); } catch (e) { /* not available */ }
+  if (sheet && sheet !== script) {
+    return '⚠ Time zones differ: the script uses ' + script + ' but this spreadsheet uses ' + sheet + '. ' +
+      'Set both to your club\'s time zone (Apps Script editor > Project Settings, and File > Settings in this sheet), then run First-time setup again.';
+  }
+  return 'Time zone: ' + script + '. If that is not your club\'s time zone, change it in the Apps Script editor > Project Settings ' +
+    'and in File > Settings in this sheet.';
+}
+
 /** Deletes retired columns by header name (data in them is lost). */
 function dropColumns_(sheet, names) {
   names.forEach(n => {
@@ -3100,14 +3122,39 @@ function dropColumns_(sheet, names) {
   });
 }
 
-/** '1' or '2'. Jan-Jun = 1, Jul-Dec = 2, unless the row has a Semester override. */
-function semesterFor_(date, override) {
-  return override ? String(override).trim() : (Number(fmt_(date, 'M')) <= 6 ? '1' : '2');
+/**
+ * Months semesters start, from Config > Semester Start Months. Blank = [1, 7]; "none" = [] (no semesters).
+ * Throws on anything else that isn't a list of months 1-12.
+ */
+function semesterStarts_(cfg) {
+  const raw = String((cfg && cfg['Semester Start Months']) || '').trim();
+  if (!raw) return [1, 7];
+  if (raw.toLowerCase() === 'none') return [];
+  const parts = raw.split(/[,;\s]+/).filter(Boolean);
+  const months = parts.map(Number);
+  if (!months.length || months.some(m => !Number.isInteger(m) || m < 1 || m > 12)) {
+    throw new Error('Config > Semester Start Months must be months 1-12 separated by commas (e.g. 1,7), or none. It is "' + raw + '".');
+  }
+  return months.filter((m, i) => months.indexOf(m) === i).sort((a, b) => a - b);
 }
 
-/** Config labels of the forum tags an event should get, e.g. ['Semester 1', '2027']. */
-function tagLabelsFor_(ev) {
-  return ['Semester ' + semesterFor_(ev['Date'], ev['Semester (optional)']), fmt_(ev['Date'], 'yyyy')];
+/**
+ * The event's semester as a string ('1', '2', ...), or '' when Semester Start Months is none.
+ * The row's Semester override wins; otherwise the last start month on or before the event's month
+ * (months before the first start belong to the last semester).
+ */
+function semesterFor_(date, override, cfg) {
+  const starts = semesterStarts_(cfg);
+  if (!starts.length) return '';
+  if (override && String(override).trim()) return String(override).trim();
+  const n = starts.filter(m => m <= Number(fmt_(date, 'M'))).length;
+  return String(n || starts.length);
+}
+
+/** Config labels of the forum tags an event should get, e.g. ['Semester 1', '2027'] (no semester tag when semesters are off). */
+function tagLabelsFor_(ev, cfg) {
+  const sem = semesterFor_(ev['Date'], ev['Semester (optional)'], cfg);
+  return (sem ? ['Semester ' + sem] : []).concat([fmt_(ev['Date'], 'yyyy')]);
 }
 
 /** Adds blank "Tag: ..." rows to Config (if not there already) so the user only has to paste the ID. */

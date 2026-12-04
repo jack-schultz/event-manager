@@ -65,7 +65,7 @@ test('every Config note starts with Required, Optional or Filled in by the scrip
   const { consts } = loadCodeGs();
   const required = [];
   consts.CONFIG_KEYS.forEach(k => {
-    assert.match(k[2], /^(Required\.|Optional\.|Optional \(default \d+\)\.|Filled in by the script)/, k[0]);
+    assert.match(k[2], /^(Required\.|Optional\.|Optional \(default [^)]+\)\.|Filled in by the script)/, k[0]);
     if (/^Required/.test(k[2])) required.push(k[0]);
   });
   assert.deepStrictEqual(required, ['Root Folder ID']);

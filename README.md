@@ -28,8 +28,11 @@ account – everything runs as whoever installs it), and admin rights on the clu
 4. Delete everything in `Code.gs` and paste in the full contents of [`Code.gs`](Code.gs) from this repo.
 5. Turn on the manifest: **Project Settings (gear icon) > tick "Show 'appsscript.json' manifest file in editor"**.
    Open `appsscript.json` in the editor and replace it with [`appsscript.json`](appsscript.json) from this repo
-   (this sets the Adelaide timezone and enables the Google Docs advanced service).
-   *Alternative:* **Services (+) > Google Docs API > Add** and set the timezone to `Australia/Adelaide` in Project Settings.
+   (this enables the Google Docs advanced service and sets the time zone).
+   **Change `"timeZone"` to your club's time zone** before saving – the file in this repo uses `Australia/Adelaide`.
+   Use an [IANA name](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones) such as `Europe/London` or
+   `America/New_York`. Set the same time zone for the sheet in **File > Settings**; First-time setup warns you if the two differ.
+   *Alternative:* **Services (+) > Google Docs API > Add**, and set the time zone in Project Settings.
 6. Save (Ctrl/Cmd + S).
 
 ### 2. Run First-time setup
@@ -45,7 +48,9 @@ Dropdown Options. The **How to use** tab explains day-to-day use; every column h
 ### 3. Prepare Google Drive and templates
 
 1. Copy the **ID** of the Events folder from step 1 – the string after `/folders/` in its URL. Event folders are
-   created inside it as `<year>/Sem <n>/yyyy-mm-dd <Event Name>`.
+   created inside it as `<year>/Sem <n>/yyyy-mm-dd <Event Name>`. Semesters follow **Semester Start Months** on Config
+   (default `1,7` = Jan–Jun is Sem 1, Jul–Dec is Sem 2; e.g. `2,7`, or trimesters `2,6,10`). Set it to `none` for no Sem
+   folders: events then go straight into `<year>/`.
 2. Optionally make up to four templates (anywhere in Drive). Each is optional – no template ID on Config means that file
    isn't made for events (you can add one later; **Update selected event** then adds it to existing events):
    - **Event Details** – Google Doc
@@ -62,7 +67,8 @@ Dropdown Options. The **How to use** tab explains day-to-day use; every column h
 Turn on **Developer Mode** (User Settings > Advanced) so you can right-click > Copy ID on servers, channels and users.
 
 1. **Internal forum channel** (committee only): Channel settings > Integrations > Webhooks > New Webhook > Copy Webhook URL.
-2. **Forum tags**: in the forum channel create tags for Semester 1, Semester 2 and each year (2026, 2027, …).
+2. **Forum tags**: in the forum channel create tags for each semester (Semester 1, Semester 2, … – none if Semester Start
+   Months is `none`) and each year (2026, 2027, …).
    Get each tag's ID (e.g. from the browser dev tools, or right-click the tag with Developer Mode on if your client offers it).
 3. **Public events list** (optional): in a public *text* channel, create a second webhook and copy its URL.
 4. **Discord scheduled events** (optional):
@@ -83,6 +89,7 @@ token from step 4). Each row's note says what a blank value means:
 | Event Details / Slides / Feedback Form / Catering Order Template ID | optional – the template IDs |
 | Discord Webhook URL | optional – internal forum webhook |
 | Discord Server ID | optional – internal server ID (used to build thread links) |
+| Semester Start Months | optional (default `1,7`) – months semesters start, or `none` |
 | Tag: Semester 1 / Tag: Semester 2 / Tag: &lt;year&gt; | optional – forum tag IDs |
 | Club Calendar ID, Task Calendar ID | optional – Calendar settings > Integrate calendar > Calendar ID |
 | Clash Calendar IDs | optional, comma-separated; you must be subscribed to them |
@@ -115,10 +122,35 @@ If the link shows "page not found" on a Google Workspace (e.g. uni) account, che
 
 ### 8. Test it
 
-The script's real Google and Discord behaviour is untested, so for the first run point the Config at a
-**test** Drive folder, calendar and Discord channel. Add a row on the Events tab (name, date, start/end time,
+For your first run, point the Config at a **test** Drive folder, calendar and Discord channel. Add a row on the Events tab (name, date, start/end time,
 venue, officers' Discord IDs), select it and run **Events > Create selected event**. Check the **Log** tab if
 anything goes wrong.
+
+## What's pre-filled (change to suit your club)
+
+First-time setup fills in examples and defaults so the sheet works straight away. Replace them with your own:
+
+| Where | What is pre-filled | When |
+|---|---|---|
+| Events > **Type** dropdown | General Meeting, Workshop, Sponsored Event, Social, Panel, Hackathon, Quiz, Club Promotion, Industry Night | Every setup run – the list is `EVENT_TYPES` in `Code.gs`, so edit it there (edits made in the sheet's data validation are reset) |
+| **Timeline Template** | 7 example tasks: Confirm date and venue (−56 days), Advertising design done (−10), Catering order submitted (−7), Social media post live (−7), Slides complete (−4), Run sheet finalised (−2), Send feedback form (+1), with owners like Event Manager, Design Team, Social Team | Only when the tab is empty |
+| **Dropdown Options** | "Example Sponsor/Venue/Collaborator 1…" plus Sponsors TBD, No Sponsors, Venue TBD, Collaborators TBD, No Collaborators | Only when the tab is first created. Replace the Example entries; keep the TBD/No ones |
+| Empty **Events** rows | Venue = Venue TBD, Sponsor = No Sponsors | Every setup run (empty rows only) |
+| **Config** defaults | Public Events Days Ahead 14, Public Events Max 10, Reminder Lead Days 7, Discord Events Days Ahead 14, Semester Start Months 1,7, blank Tag rows for 2026–2028 | When the row is first added; your values are never overwritten |
+
+The **How to use** tab and the column header notes are rebuilt by First-time setup – make your own notes elsewhere.
+
+## Privacy and permissions
+
+- The script runs as the Google account that installed it. It can read and write that account's Drive, Calendar,
+  Docs, Sheets, Slides and Forms, and send requests to external URLs (only Discord is used). Files, calendar entries and
+  triggers belong to that person, so ideally install it from a **shared club account**, not a personal one.
+- Nothing is sent anywhere except Google and Discord.
+- The sheet stores event details, Discord user/role IDs and the names people type into the Mark done page.
+- Anyone who can open the sheet can see the Discord webhook URLs on Config, and anyone with a webhook URL can post to that
+  channel. **Share the sheet with the committee only.** The bot token is kept in Script Properties, not in the sheet.
+- The Mark done page is reachable by anyone who has a link. Each link contains a random task ID, so links can't be guessed,
+  but a forwarded link works for whoever receives it.
 
 ## Updating the script
 
@@ -141,3 +173,7 @@ Script Properties (bot token). In a copy, redo steps 2, 5 (bot token), 6 and 7.
 ```bash
 npm test
 ```
+
+## Licence
+
+MIT – see [LICENSE](LICENSE). Other clubs are welcome to use and adapt it.

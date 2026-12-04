@@ -99,8 +99,9 @@ class FakeRange {
   insertCheckboxes() { for (let i = 0; i < this.nr; i++) if (this.sh.cell(this.r + i, this.c) === '') this.sh.put(this.r + i, this.c, false); return this.p; }
 }
 class FakeSpreadsheet {
-  constructor(id) { this.id = id || 'SS_TEST_ID'; this.sheets = []; this.active = null; this.nextId = 1; this.p = chain_(this); this.insertSheet('Sheet1'); }
+  constructor(id) { this.id = id || 'SS_TEST_ID'; this.sheets = []; this.active = null; this.nextId = 1; this.tz = null; this.p = chain_(this); this.insertSheet('Sheet1'); }
   getId() { return this.id; }
+  getSpreadsheetTimeZone() { return this.tz || TZ; }
   getSheets() { return this.sheets.map(s => s.p); }
   getSheetByName(n) { const s = this.sheets.find(x => x.name === n); return s ? s.p : null; }
   insertSheet(n) { const s = new FakeSheet(this, n, this.nextId++); s.p = chain_(s); this.sheets.push(s); return s.p; }
@@ -117,6 +118,7 @@ class FakeSpreadsheet {
 function loadCodeGs(opts) {
   opts = opts || {};
   const ss = new FakeSpreadsheet();
+  if (opts.spreadsheetTz) ss.tz = opts.spreadsheetTz;
   const fetches = [], alerts = [], logs = [];
   const props = {};
   let responder = () => ({ code: 200, body: '{"id":"111111111111111111","channel_id":"222222222222222222"}' });
