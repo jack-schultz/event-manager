@@ -298,7 +298,7 @@ function setupSheets() {
   );
 }
 
-const HELP_VERSION = '2026-12-04g';
+const HELP_VERSION = '2026-12-04h';
 const HELP_LINES = [
  [
   "Club Event Manager - how to use this sheet",
@@ -525,7 +525,7 @@ const HELP_LINES = [
   "h2"
  ],
  [
-  "Events > Delete selected event moves the folder to the Drive bin (recoverable for 30 days), removes the task rows and the calendar entries, posts a note in Discord and deletes the row. The Discord post itself has to be deleted by hand.",
+  "Events > Delete selected event moves the folder to the Drive bin (recoverable for 30 days), removes the task rows and the calendar entries, deletes its event on the public Discord server (if it has one), posts a note in Discord and deletes the row. A popup lists what will happen first. The Discord forum post itself has to be deleted by hand.",
   "p"
  ],
  [

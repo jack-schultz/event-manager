@@ -88,6 +88,9 @@ token from step 4). Each row's note says what a blank value means:
 | Clash Calendar IDs | optional, comma-separated; you must be subscribed to them |
 | Public Events Webhook URL | optional – public text channel webhook |
 | Discord Events Server ID | optional – public server ID |
+| Discord Events Days Ahead | optional (default 14) – how far ahead public Discord events are created |
+| Public Events Days Ahead / Public Events Max / Reminder Lead Days | optional – pre-filled defaults (14 / 10 / 7) |
+| Web App URL | optional – see step 7 |
 
 Leave rows marked "Filled in by the script" blank. If you set up scheduled events, run
 **Events > Set Discord bot token** and paste the bot token (it is stored in Script Properties, not in the Event Manager Sheet).
