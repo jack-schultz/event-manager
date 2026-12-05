@@ -106,3 +106,33 @@ test('discordFetch_ retries a 429 using retry_after', () => {
   assert.strictEqual(res.getResponseCode(), 204);
   assert.strictEqual(h.fetches.length, 2);
 });
+
+test('blank or TBD times: TBD text in documents, all-day / +2h on the calendar, no Discord event', () => {
+  const { ctx } = loadCodeGs();
+  const base = { 'Event Name': 'Quiz', Date: new Date(2027, 2, 19), Venue: 'Hall B' };
+  ['', 'TBD', ' tbd '].forEach(v => {
+    const vars = ctx.placeholderValues_(Object.assign({}, base, { 'Start Time': v, 'End Time': v }));
+    assert.strictEqual(vars['{{START_TIME}}'], 'Start time TBD');
+    assert.strictEqual(vars['{{END_TIME}}'], 'End time TBD');
+    assert.strictEqual(ctx.eventTimes_(Object.assign({}, base, { 'Start Time': v })).allDay, true);
+    assert.ok(ctx.discordEventPayload_(Object.assign({}, base, { 'Start Time': v })).skip);
+  });
+  const real = ctx.placeholderValues_(Object.assign({}, base, { 'Start Time': new Date(1899, 11, 30, 18, 0), 'End Time': '8:30 pm' }));
+  assert.strictEqual(real['{{START_TIME}}'], '6:00 PM');
+  assert.strictEqual(real['{{END_TIME}}'], '8:30 PM');
+  const t = ctx.eventTimes_(Object.assign({}, base, { 'Start Time': '6:00 pm', 'End Time': 'TBD' }));
+  assert.strictEqual(t.allDay, false);
+  assert.strictEqual(t.end.getHours(), 20);
+});
+
+test('buildChangePlan_ swaps "Start time TBD" for the real time once it is filled in', () => {
+  const { ctx } = loadCodeGs();
+  const ev = { 'Event Name': 'Quiz', Date: new Date(2027, 2, 19), 'Start Time': '6:00 pm', 'End Time': 'TBD', Venue: 'Hall B',
+    'Applied Date': 'Friday 19 March 2027', 'Applied Start': 'Start time TBD', 'Applied End': 'End time TBD', 'Applied Venue': 'Hall B' };
+  const plan = ctx.buildChangePlan_(ev, new Date(2027, 2, 19));
+  assert.strictEqual(plan.changes.length, 1);
+  assert.strictEqual(plan.changes[0].key, 'START');
+  assert.strictEqual(plan.changes[0].old, 'Start time TBD');
+  assert.strictEqual(plan.changes[0].new, '6:00 PM');
+  assert.strictEqual(plan.warnings.length, 0);
+});

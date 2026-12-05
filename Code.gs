@@ -74,8 +74,8 @@ const HEADER_NOTES = {
  "Events": {
   "Event Name": "Used in the folder name, calendar entries, Discord post and as {{EVENT_NAME}} in your templates. To rename an event later, edit this and run Events > Update selected event.",
   "Date": "Type a real date (e.g. 12/03/2027). You choose it - the script only warns about clashes. To change it after the event is created, edit it and run Events > Update selected event.",
-  "Start Time": "Time of day, e.g. 6:00 PM. Blank = all-day calendar entry. Used as {{START_TIME}}. Changed later? Run Update selected event.",
-  "End Time": "Time of day, e.g. 8:00 PM. Blank = 2 hours after the start on the calendar. Used as {{END_TIME}}. Changed later? Run Update selected event.",
+  "Start Time": "Time of day, e.g. 6:00 PM. Not known yet? Leave blank or type TBD: all-day calendar entry, \"Start time TBD\" in the documents, no public Discord event. Used as {{START_TIME}}. Filled in or changed later? Run Update selected event and the documents get the real time.",
+  "End Time": "Time of day, e.g. 8:00 PM. Not known yet? Leave blank or type TBD: the calendar entry ends 2 hours after the start, \"End time TBD\" in the documents. Used as {{END_TIME}}. Filled in or changed later? Run Update selected event.",
   "Tentative Bookings": "Optional, for your own notes (e.g. rooms or dates held but not confirmed). Not used by the script.",
   "Venue": "Pick from the dropdown - add new venues to the Locations list on the Dropdown Options tab. Used as {{VENUE}} and as the calendar location. Changed later? Run Update selected event.",
   "Event Officers Discord IDs": "The officers organising this event (can be blank; the first 10 are used). Pick them from the dropdown - add people to the Officers list on the Dropdown Options tab as Name (Discord ID), e.g. Alex Smith (123456789012345678). You can also paste bare Discord user IDs, separated by commas. Only the IDs are used; the names are just for you. To pick several officers in one cell, turn on multiple selections once: select this column > Data > Data validation > click the rule > tick Allow multiple selections > Done (First-time setup leaves that rule alone). They are @mentioned in every Discord notification for the event. Keep this column as Plain text. After changing it, run Update selected event to announce who was added or removed. (Discord: turn on Developer Mode, right-click a person > Copy User ID.)",
@@ -191,7 +191,7 @@ const CONFIG_GROUPS = [
   { title: 'DISCORD BOT REQUIRED', background: '#5865f2', rowBackground: null,
     note: 'Optional, and these only work with a Discord bot. Create one (Discord Developer Portal > New Application > Bot > Reset Token), add it to your public server with Create Events and Manage Events, then save its token with Events > Set Discord bot token. The token is kept in the script\'s private storage, never in this sheet.', keys: [
     ['Discord Events Server ID', '', 'Optional. ID of the PUBLIC Discord server where upcoming events are created as Discord events (right-click the server > Copy Server ID). Needs a Discord bot in that server with Create Events and Manage Events; its token is saved with Events > Set Discord bot token (kept in the script\'s private storage, not in this sheet). Blank = feature off.'],
-    ['Discord Events Days Ahead', '14', 'Optional (default 14). Events are created on the public Discord server once they are this many days away (14 = two weeks). Events without a Start Time are skipped.'],
+    ['Discord Events Days Ahead', '14', 'Optional (default 14). Events are created on the public Discord server once they are this many days away (14 = two weeks). Events without a Start Time (blank or TBD) are skipped.'],
   ] },
 ];
 const CONFIG_KEYS = [].concat(...CONFIG_GROUPS.map(g => g.keys));
@@ -316,7 +316,7 @@ function setupSheets() {
   );
 }
 
-const HELP_VERSION = '2026-12-04r';
+const HELP_VERSION = '2026-12-05a';
 const HELP_LINES = [
  [
   "Club Event Manager - how to use this sheet",
@@ -439,7 +439,7 @@ const HELP_LINES = [
   "p"
  ],
  [
-  "- Discord events on the public server: each upcoming event (Status Created, within Config > Discord Events Days Ahead, 14 by default) gets a Discord event on your PUBLIC server, showing its name, time, venue as the location, and the Public Description column (optional - write it for the public, never put internal links there). Events without a Start Time are skipped (and logged) until you fill one in.",
+  "- Discord events on the public server: each upcoming event (Status Created, within Config > Discord Events Days Ahead, 14 by default) gets a Discord event on your PUBLIC server, showing its name, time, venue as the location, and the Public Description column (optional - write it for the public, never put internal links there). Events without a Start Time (blank or TBD) are skipped (and logged) until you fill one in.",
   "p"
  ],
  [
@@ -507,7 +507,7 @@ const HELP_LINES = [
   "p"
  ],
  [
-  "- Date, start time, end time, venue: the text is swapped inside whichever of the Event Details doc (every tab), Slides, Catering Order and Feedback Form the event has; the folder is renamed and moved; task due dates, the Timeline tab and all calendar entries move.",
+  "- Date, start time, end time, venue: the text is swapped inside whichever of the Event Details doc (every tab), Slides, Catering Order and Feedback Form the event has; the folder is renamed and moved; task due dates, the Timeline tab and all calendar entries move. A time left blank or TBD is written as \"Start time TBD\" / \"End time TBD\" in the documents, so filling it in later and running Update swaps in the real time.",
   "p"
  ],
  [
@@ -2003,7 +2003,7 @@ function discordError_(res) {
 function discordEventPayload_(ev) {
   if (!ev['Event Name'] || !(ev['Date'] instanceof Date)) return { skip: 'no Event Name or Date' };
   const t = eventTimes_(ev);
-  if (t.allDay) return { skip: 'no Start Time (Discord events need one) - fill it in to get a Discord event' };
+  if (t.allDay) return { skip: 'no Start Time (blank or TBD - Discord events need one) - fill it in to get a Discord event' };
   let end = t.end;
   if (end <= t.start) end = new Date(end.getTime() + 86400000);   // finishes after midnight
   const desc = String(ev['Public Description'] || '').trim().slice(0, 1000);
@@ -2897,11 +2897,28 @@ function placeholderValues_(ev) {
   return {
     '{{EVENT_NAME}}': String(ev['Event Name']),
     '{{DATE}}': fmt_(ev['Date'], 'EEEE d MMMM yyyy'),
-    '{{START_TIME}}': ev['Start Time'] ? fmt_(ev['Start Time'], 'h:mm a') : '',
-    '{{END_TIME}}': ev['End Time'] ? fmt_(ev['End Time'], 'h:mm a') : '',
+    '{{START_TIME}}': timeText_(ev['Start Time'], 'Start time TBD'),
+    '{{END_TIME}}': timeText_(ev['End Time'], 'End time TBD'),
     '{{VENUE}}': String(ev['Venue'] || ''),
     '{{TIMELINE}}': 'See the Timeline tab.',
   };
+}
+
+/** True when a time cell means "not known yet": blank or TBD. */
+function isTbd_(v) {
+  return v === '' || v === null || v === undefined || String(v).trim().toLowerCase() === 'tbd';
+}
+
+/**
+ * Text written for {{START_TIME}} / {{END_TIME}}. Blank or TBD gives a distinct phrase (not a bare "TBD", which
+ * also occurs in "Venue TBD") so Update can later swap it for the real time.
+ */
+function timeText_(v, tbdText) {
+  if (isTbd_(v)) return tbdText;
+  if (v instanceof Date) return fmt_(v, 'h:mm a');
+  const p = timeParts_(v);
+  if (!p) return String(v).trim();
+  return (p[0] % 12 === 0 ? 12 : p[0] % 12) + ':' + ('0' + p[1]).slice(-2) + (p[0] < 12 ? ' AM' : ' PM');
 }
 
 /** Either pass a vars map, or a single (find, replace) pair of literal strings. */
