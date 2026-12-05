@@ -316,7 +316,7 @@ function setupSheets() {
   );
 }
 
-const HELP_VERSION = '2026-12-05a';
+const HELP_VERSION = '2026-12-05b';
 const HELP_LINES = [
  [
   "Club Event Manager - how to use this sheet",
@@ -431,7 +431,7 @@ const HELP_LINES = [
   "p"
  ],
  [
-  "- Log tab (hidden - View > Hidden sheets > Log): every create, update, delete, mark-done and daily reminder run is recorded (time, who, step, ok / FAILED). If Discord or Google tells the script to slow down it waits and retries by itself - those show as retry. If an Update stops half-way, run it again: steps that already worked are skipped. Very long runs stop cleanly before Google's 6-minute limit and say so.",
+  "- Log tab (hidden - View > Hidden sheets > Log): every create, update, delete, mark-done and daily reminder run is recorded (time, who, step, ok / FAILED). If Discord or Google tells the script to slow down it waits and retries by itself - those show as retry. If an Update stops half-way, run it again: steps that already worked are skipped. Very long runs stop cleanly before Google's 6-minute limit and say so. Rows are written as a run goes (at least every 15 seconds, and before any wait), so they can appear in batches.",
   "p"
  ],
  [
@@ -1747,6 +1747,7 @@ function guard_(what) {
 /** Sleeps for ms unless that would leave too little of the time budget. Returns false (without sleeping) when it can't. */
 function sleepWithin_(ms) {
   if (Date.now() - RUN_START_ + ms > RUN_BUDGET_MS) return false;
+  if (ms >= 2000) flushLog_();   // a long wait: write what happened so far first
   Utilities.sleep(ms);
   return true;
 }
@@ -1809,10 +1810,16 @@ function retry_(fn, label, createLike) {
   }
 }
 
-/** Queues a Log row; flushLog_ writes the queue in one go at the end of the run. */
+const LOG_FLUSH_MS = 15000;   // write queued rows once the oldest is this old, so a run Google kills still leaves its log
+
+/**
+ * Queues a Log row. flushLog_ writes the queue at the end of the run (entry points call it in finally), before any
+ * long wait, and whenever the oldest queued row is LOG_FLUSH_MS old - a hard stop at 6 minutes skips finally.
+ */
 function log_(action, event, step, result, detail) {
   if (WHO_ === null) WHO_ = signedInEmail_() || 'automatic';
   LOG_BUF_.push([new Date(), WHO_, action, event || '', step || '', result || '', String(detail || '').slice(0, 500)]);
+  if (Date.now() - LOG_BUF_[0][0].getTime() >= LOG_FLUSH_MS) flushLog_();
 }
 
 function flushLog_() {

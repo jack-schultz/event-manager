@@ -136,3 +136,22 @@ test('buildChangePlan_ swaps "Start time TBD" for the real time once it is fille
   assert.strictEqual(plan.changes[0].new, '6:00 PM');
   assert.strictEqual(plan.warnings.length, 0);
 });
+
+test('log rows are written before a long wait and once the oldest is 15 s old, not only at the end', () => {
+  const h = loadCodeGs();
+  h.ctx.setupSheets();
+  const logRows = () => { const sh = h.ss.getSheetByName('Log'); return sh ? sh.getLastRow() - 1 : 0; };
+  const before = logRows();
+  h.ctx.startClock_();
+  h.ctx.log_('test', '', 'a', 'ok', '');
+  assert.strictEqual(logRows(), before);            // short work: still queued
+  h.ctx.sleepWithin_(3000);
+  assert.strictEqual(logRows(), before + 1);        // written before the wait
+  h.ctx.log_('test', '', 'b', 'ok', '');
+  const realNow = Date.now;
+  try {
+    Date.now = () => realNow() + 16000;
+    h.ctx.log_('test', '', 'c', 'ok', '');
+  } finally { Date.now = realNow; }
+  assert.strictEqual(logRows(), before + 3);        // oldest queued row was 15 s+ old
+});
