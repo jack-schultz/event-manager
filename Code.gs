@@ -317,7 +317,7 @@ function setupSheets() {
   );
 }
 
-const HELP_VERSION = '2026-12-11a';
+const HELP_VERSION = '2026-12-11b';
 const HELP_LINES = [
  [
   "Club Event Manager - how to use this sheet",
@@ -524,7 +524,7 @@ const HELP_LINES = [
   "p"
  ],
  [
-  "- Semester (or Config > Semester Start Months): the folder moves to the right Sem folder (or into the year folder if semesters are switched off).",
+  "- Semester (or Config > Semester Start Months): the folder moves to the right Sem folder (or into the year folder if semesters are switched off), even when nothing else changed.",
   "p"
  ],
  [
@@ -625,6 +625,9 @@ const HELP_LINES = [
  ],
  [
   "- Dropdown Options: the lists behind the Sponsor, Venue (Locations), Collaborators and Event Officers (Officers) dropdowns. Add new entries at the bottom of a list; don't remove entries that events already use. Venue and Sponsor only accept values from their list; Collaborators and Officers also accept your own text. Each heading has a note saying what that list needs: keep the TBD / No entries, and write officers as Name (Discord user ID).",
+  "p"
+ ],
+ [
   "- Dropdown style: the script can't choose how dropdowns look. To show them as chips: select the column > Data > Data validation > click the rule > Advanced options > Display style: Chip > Done. First-time setup keeps that unless the dropdown's options change (e.g. a new script version adds a Status).",
   "p"
  ],
@@ -994,7 +997,7 @@ function createSelectedEvent() {
         const calEventId = createCalendarEvent_(cfg, ev, name);
         set_(sheet, row, map, 'Calendar Event ID', calEventId);
       } catch (e) {
-        Logger.log('Calendar: ' + e);
+        calNote += '\n\nThe club calendar entry failed: ' + e.message;
       }
     }
 
@@ -1098,6 +1101,8 @@ function updateSelectedEvent() {
 
     const targets = docTargets_(ev);
     const plan = buildChangePlan_(ev, oldFolderDate, oldName);
+    // e.g. only the Semester column (or Config > Semester Start Months) changed: the folder name stays, but it must move
+    const folderMove = prog.done.indexOf('Folder') < 0 && folderMisplaced_(cfg, ev, folder);
 
     const discordEventChanged = discordEventsOn_(cfg) && !!ev['Discord Event ID'] &&
       String(ev['Applied Discord Event'] || '') !== String(discordEventPayload_(ev).fp || '');
@@ -1107,7 +1112,7 @@ function updateSelectedEvent() {
     const publicEventMissing = discordEventsOn_(cfg) && !ev['Discord Event ID'] && ev['Status'] === 'Created' &&
       discordEventInWindow_(cfg, ev['Date']);
     const nothing = !plan.changes.length && !plan.warnings.length && !nameChanged && !missingFiles.length && !resuming &&
-      !officersAdded.length && !officersRemoved.length && oldFolderName === folderNameNow && !discordEventChanged &&
+      !officersAdded.length && !officersRemoved.length && oldFolderName === folderNameNow && !folderMove && !discordEventChanged &&
       !postMissing && !linkMissing && !publicEventMissing;
     if (nothing) { ui.alert('Nothing has changed since this event was created or last updated.'); return; }
 
@@ -1129,8 +1134,8 @@ function updateSelectedEvent() {
     }
 
     // ---- tags can't follow a change of year/semester
-    if (oldFolderDate && cfg['Discord Webhook URL'] && ev['Thread ID'] &&
-        (fmt_(oldFolderDate, 'yyyy') !== fmt_(ev['Date'], 'yyyy') || semesterFor_(oldFolderDate, '', cfg) !== semesterFor_(ev['Date'], ev['Semester (optional)'], cfg))) {
+    if (oldFolderDate && cfg['Discord Webhook URL'] && ev['Thread ID'] && (folderMove ||
+        fmt_(oldFolderDate, 'yyyy') !== fmt_(ev['Date'], 'yyyy') || semesterFor_(oldFolderDate, '', cfg) !== semesterFor_(ev['Date'], ev['Semester (optional)'], cfg))) {
       plan.warnings.push('The Discord post keeps its original year/semester tags - this script cannot change tags on an existing post, so update them by hand in Discord.');
     }
 
@@ -1138,6 +1143,7 @@ function updateSelectedEvent() {
     const msg = [];
     if (plan.changes.length) msg.push('Text to be replaced in your documents:', '', ...previewChanges_(plan.changes, targets), '');
     if (nameChanged) msg.push('• Name: "' + oldName + '" → "' + name + '" (folder, tasks, calendar and Discord are updated)', '');
+    if (folderMove) msg.push('• Folder: moved to the ' + parentFolderLabel_(cfg, ev) + '.', '');
     if (postRetitle) {
       msg.push(botToken_()
         ? '• Discord post title: renamed to "' + postTitleNow + '" by the Discord bot.'
@@ -1291,6 +1297,7 @@ function updateSelectedEvent() {
         const notes = plan.changes.filter(c => !(nameChanged && c.key === 'NAME'))
           .map(c => c.label + ': ' + (c.old || '(blank)') + ' → ' + (c.new || '(blank)'));
         if (nameChanged) notes.push('Name: ' + oldName + ' → ' + name);
+        if (folderMove) notes.push('Folder moved to the ' + parentFolderLabel_(cfg, ev));
         filesAdded.forEach(c => notes.push(c + ' added'));
         if (officersAdded.length) notes.push('Officers added: ' + officersAdded.map(u => '<@' + u + '>').join(' '));
         if (officersRemoved.length) notes.push('Officers removed: ' + officersRemoved.map(u => '<@' + u + '>').join(' '));
@@ -3003,7 +3010,7 @@ function timeText_(v, tbdText) {
 function replaceInDoc_(docId, vars, find, replace) {
   const doc = DocumentApp.openById(docId);
   const pairs = vars ? Object.keys(vars).map(k => [k, vars[k]]) : [[find, replace]];
-  const targets = [doc.getBody(), doc.getHeader(), doc.getFooter()].filter(Boolean);
+  const targets = docContainers_(doc);                                   // every tab of the doc, not only the first
   pairs.forEach(p => {
     const pattern = p[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const value = String(p[1]).replace(/[\\$]/g, '\\$&');
@@ -3037,12 +3044,19 @@ function replaceInForm_(id, vars) {
 
 // ---------------------------------------------------------------- drive helpers
 
-function ensureParentFolder_(cfg, date, semesterOverride) {
+/** The year (or year/Sem n) folder an event belongs in. lookOnly = create nothing: returns null when that folder doesn't exist yet. */
+function ensureParentFolder_(cfg, date, semesterOverride, lookOnly) {
   const root = DriveApp.getFolderById(cfg['Root Folder ID']);
   const year = fmt_(date, 'yyyy');
   // Semesters come from Config > Semester Start Months (default Jan-Jun = 1, Jul-Dec = 2); the "Semester (optional)" column overrides.
   const sem = semesterFor_(date, semesterOverride, cfg);
-  const yearFolder = getOrCreateFolder_(root, year);
+  const get = (parent, name) => {
+    if (!lookOnly) return getOrCreateFolder_(parent, name);
+    const it = parent.getFoldersByName(name);
+    return it.hasNext() ? it.next() : null;
+  };
+  const yearFolder = get(root, year);
+  if (!yearFolder) return null;
   if (!sem) return yearFolder;                                    // Semester Start Months = none: no Sem folders
   // New name is "Sem n". An existing old-style "semester n" folder is reused (not renamed) so events don't end up split in two.
   for (const old of ['semester ' + sem, 'Semester ' + sem]) {
@@ -3050,7 +3064,23 @@ function ensureParentFolder_(cfg, date, semesterOverride) {
       return yearFolder.getFoldersByName(old).next();
     }
   }
-  return getOrCreateFolder_(yearFolder, 'Sem ' + sem);
+  return get(yearFolder, 'Sem ' + sem);
+}
+
+/** True when the event folder is not (only) in the year / Sem folder it belongs in, e.g. after its Semester changed. */
+function folderMisplaced_(cfg, ev, folder) {
+  const want = ensureParentFolder_(cfg, ev['Date'], ev['Semester (optional)'], true);
+  if (!want) return true;
+  const it = folder.getParents();
+  while (it.hasNext()) if (it.next().getId() === want.getId()) return false;
+  return true;
+}
+
+/** "Sem 2 folder of 2027" / "2027 folder": where an Update moves the event folder. */
+function parentFolderLabel_(cfg, ev) {
+  const sem = semesterFor_(ev['Date'], ev['Semester (optional)'], cfg);
+  const year = fmt_(ev['Date'], 'yyyy');
+  return sem ? 'Sem ' + sem + ' folder of ' + year : year + ' folder';
 }
 
 function getOrCreateFolder_(parent, name) {

@@ -182,8 +182,9 @@ test('Update adds the public Discord event when the events server was set up aft
   const r = add({ 'Event Name': 'Quiz Night', 'Date': h.ctx.addDays_(today, 3), 'Event ID': 'fold1', 'Status': 'Created',
     'Start Time': new Date(1899, 11, 30, 18, 0), 'End Time': new Date(1899, 11, 30, 20, 0) });
   const folderName = h.ctx.fmt_(h.ctx.addDays_(today, 3), 'yyyy-MM-dd') + ' Quiz Night';
-  h.ctx.DriveApp = { getFolderById: () => ({ getName: () => folderName, setName: () => {}, moveTo: () => {}, getUrl: () => 'https://f' }) };
-  h.ctx.ensureParentFolder_ = () => ({});
+  h.ctx.DriveApp = { getFolderById: () => ({ getName: () => folderName, setName: () => {}, moveTo: () => {}, getUrl: () => 'https://f',
+    getParents: () => { let done = false; return { hasNext: () => !done, next: () => { done = true; return { getId: () => 'parent' }; } }; } }) };
+  h.ctx.ensureParentFolder_ = () => ({ getId: () => 'parent' });
   h.select('Events', r);
   h.answer('YES');
   h.ctx.updateSelectedEvent();

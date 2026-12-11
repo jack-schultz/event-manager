@@ -28,10 +28,14 @@ function fakeDrive() {
   const folder = name => {
     const d = { id: id('fold'), name, folders: [], files: [], parent: null,
       getId: () => d.id, getName: () => d.name, getUrl: () => 'https://drive/' + d.id, setName: x => { d.name = x; },
-      moveTo: p => { d.parent = p; },
+      moveTo: p => {
+        if (d.parent) d.parent.folders = d.parent.folders.filter(f => f !== d);
+        d.parent = p; p.folders.push(d);
+      },
+      getParents: () => iter(d.parent ? [d.parent] : []),
       getFoldersByName: x => iter(d.folders.filter(f => f.name === x)),
       getFilesByName: x => iter(d.files.filter(f => f.name === x)),
-      createFolder: x => { const c = folder(x); d.folders.push(c); return c; } };
+      createFolder: x => { const c = folder(x); c.parent = d; d.folders.push(c); return c; } };
     byId[d.id] = d;
     return d;
   };
@@ -357,4 +361,45 @@ test('Update unarchives an archived Discord post before renaming it', () => {
   assert.deepStrictEqual(renames(s).map(f => JSON.stringify(f.payload)),
     ['{"name":"2027-03-12 Trivia Night"}', '{"archived":false}', '{"name":"2027-03-12 Trivia Night"}']);
   assert.match(s.h.alerts.pop(), /✓ Discord post title/);
+});
+
+test('Update moves the folder when only the Semester column changed', () => {
+  const s = setup();
+  setConfig(s.h, { 'Root Folder ID': s.d.root.getId() });
+  s.add({ 'Event Name': 'Quiz Night', 'Date': new Date(2027, 2, 12) });
+  s.h.ctx.createSelectedEvent();
+  const folder = s.h.ctx.DriveApp.getFolderById(s.get('Event ID'));
+  assert.strictEqual(folder.parent.name, 'Sem 1');
+
+  s.add({ 'Semester (optional)': '2' });
+  s.h.answer('YES');
+  s.h.ctx.updateSelectedEvent();
+  assert.ok(s.h.alerts.find(a => /Folder: moved to the Sem 2 folder of 2027/.test(a)), s.h.alerts.join('\n'));
+  assert.match(s.h.alerts.pop(), /^Updated - 2027-03-12/);
+  assert.strictEqual(folder.parent.name, 'Sem 2');
+  assert.strictEqual(folder.parent.parent.name, '2027');
+
+  // once it is in place, Update has nothing to do
+  s.h.ctx.updateSelectedEvent();
+  assert.match(s.h.alerts.pop(), /Nothing has changed/);
+});
+
+test('Create reports a club calendar entry that could not be made', () => {
+  const s = setup();
+  setConfig(s.h, { 'Root Folder ID': s.d.root.getId(), 'Club Calendar ID': 'nope@group.calendar.google.com' });
+  s.h.ctx.CalendarApp = { getCalendarById: () => null, EventColor: {} };
+  s.add({ 'Event Name': 'Quiz Night', 'Date': new Date(2027, 2, 12) });
+  s.h.ctx.createSelectedEvent();
+  assert.strictEqual(s.get('Status'), 'Created');
+  assert.match(s.h.alerts.pop(), /The club calendar entry failed: Cannot open the Club Calendar/);
+});
+
+test('replaceInDoc_ fills placeholders in every tab of the doc, including child tabs', () => {
+  const { ctx } = loadCodeGs();
+  const container = text => ({ text, replaceText(pat, rep) { this.text = this.text.replace(new RegExp(pat, 'g'), () => rep.replace(/\\(.)/g, '$1')); } });   // Java-style replacement: \$ is a literal $
+  const tab = (body, children) => ({ asDocumentTab: () => ({ getBody: () => body, getHeader: () => null, getFooter: () => null }), getChildTabs: () => children || [] });
+  const b1 = container('Event {{EVENT_NAME}}'), b2 = container('On {{DATE}}'), b3 = container('At {{VENUE}} costs $5');
+  ctx.DocumentApp = { openById: () => ({ getTabs: () => [tab(b1), tab(b2, [tab(b3)])], saveAndClose: () => {} }) };
+  ctx.replaceInDoc_('doc', { '{{EVENT_NAME}}': 'Quiz', '{{DATE}}': 'Friday', '{{VENUE}}': 'Hall $1' });
+  assert.deepStrictEqual([b1.text, b2.text, b3.text], ['Event Quiz', 'On Friday', 'At Hall $1 costs $5']);
 });

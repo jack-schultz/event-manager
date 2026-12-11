@@ -192,3 +192,11 @@ test('dropdowns that already match are left alone (keeps a hand-picked Chip styl
   assert.notStrictEqual(ev.getRange(2, map['Type']).getDataValidation(), old);
   assert.ok(ev.getRange(501, map['Status']).getDataValidation(), 'Status rule not refreshed when its last cell had none');
 });
+
+test('every How to use line is a [text, style] pair', () => {
+  const { consts } = loadCodeGs();
+  consts.HELP_LINES.forEach((l, i) => {
+    assert.strictEqual(l.length, 2, 'line ' + i + ': ' + String(l[0]).slice(0, 40));
+    assert.ok(['h1', 'h2', 'p', 'gap'].includes(l[1]), 'line ' + i + ' style ' + l[1]);
+  });
+});
