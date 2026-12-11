@@ -37,7 +37,7 @@ const EVENT_HEADERS = [
   'Open Tasks', 'Folder', 'Event Details', 'Slides', 'Catering Order', 'Feedback Form', 'Discord Thread',
   'Event ID', 'Thread ID', 'Calendar Event ID', 'Discord Event ID',
   'Applied Date', 'Applied Start', 'Applied End', 'Applied Venue', 'Applied Officers', 'Update Progress', 'Applied Discord Event',
-  'Applied Post',
+  'Applied Post', 'Applied Name',
 ];
 // Blank = not created yet. The script sets "Created"; the rest are chosen by hand. Done, Cancelled and Archived stop reminders.
 const STATUS_VALUES = ['Created', 'Done', 'Cancelled', 'Archived'];
@@ -106,7 +106,8 @@ const HEADER_NOTES = {
   "Applied Officers": "Hidden. Remembers the officers last announced in Discord, so Update can say who was added or removed. Don't edit.",
   "Update Progress": "Hidden. If an Update only half-finished, this remembers which steps already worked so running Update again doesn't repeat them. Cleared when an Update finishes cleanly. Don't edit.",
   "Applied Discord Event": "Hidden. Remembers what was last sent to the public Discord event, so it is only edited when something changed. Don't edit.",
-  "Applied Post": "Hidden. Fingerprint of the forum post's first message as last sent, so the timeline is only re-edited when something changed. Don't edit."
+  "Applied Post": "Hidden. Fingerprint of the forum post's first message as last sent, so the timeline is only re-edited when something changed. Don't edit.",
+  "Applied Name": "Hidden. Remembers the event name written into the documents so Update can swap it reliably. Don't edit."
  },
  "Tasks": {
   "Event ID": "Which event the task belongs to. Don't edit.",
@@ -147,7 +148,7 @@ const HEADER_NOTES = {
   "Club": "Who runs it (optional)."
  }
 };
-const APPLIED_HEADERS = ['Applied Date', 'Applied Start', 'Applied End', 'Applied Venue', 'Applied Officers', 'Update Progress', 'Applied Discord Event', 'Applied Post'];
+const APPLIED_HEADERS = ['Applied Date', 'Applied Start', 'Applied End', 'Applied Venue', 'Applied Officers', 'Update Progress', 'Applied Discord Event', 'Applied Post', 'Applied Name'];
 const LOG_HEADERS = ['Time', 'Who', 'Action', 'Event', 'Step', 'Result', 'Detail'];
 const TASK_HEADERS = ['Event ID', 'Event Name', 'Task', 'Owner', 'Due Date', 'Offset Days', 'Done', 'Task ID', 'Calendar Title', 'Colour', 'Calendar Event ID', 'Done By', 'Done At', 'Done By Email', 'Discord Users', 'Discord Roles'];
 const TEMPLATE_HEADERS = ['Task', 'Offset Days', 'Owner', 'Calendar Title', 'Colour', 'Discord Users', 'Discord Roles'];
@@ -189,7 +190,7 @@ const CONFIG_GROUPS = [
     ['Reminder Lead Days', '7', 'Optional (default 7). Daily reminders list tasks due within this many days (and anything overdue).'],
   ] },
   { title: 'DISCORD BOT REQUIRED', background: '#5865f2', rowBackground: null,
-    note: 'Optional, and these only work with a Discord bot. Create one (Discord Developer Portal > New Application > Bot > Reset Token), add it to your public server with Create Events and Manage Events, then save its token with Events > Set Discord bot token. The token is kept in the script\'s private storage, never in this sheet.', keys: [
+    note: 'Optional, and these only work with a Discord bot. Create one (Discord Developer Portal > New Application > Bot > Reset Token), add it to your public server with Create Events and Manage Events, then save its token with Events > Set Discord bot token. Optionally add it to the committee server too, with Manage Threads on the forum channel, so Update can rename forum posts. The token is kept in the script\'s private storage, never in this sheet.', keys: [
     ['Discord Events Server ID', '', 'Optional. ID of the PUBLIC Discord server where upcoming events are created as Discord events (right-click the server > Copy Server ID). Needs a Discord bot in that server with Create Events and Manage Events; its token is saved with Events > Set Discord bot token (kept in the script\'s private storage, not in this sheet). Blank = feature off.'],
     ['Discord Events Days Ahead', '14', 'Optional (default 14). Events are created on the public Discord server once they are this many days away (14 = two weeks). Events without a Start Time (blank or TBD) are skipped.'],
   ] },
@@ -316,7 +317,7 @@ function setupSheets() {
   );
 }
 
-const HELP_VERSION = '2026-12-05b';
+const HELP_VERSION = '2026-12-11a';
 const HELP_LINES = [
  [
   "Club Event Manager - how to use this sheet",
@@ -443,7 +444,7 @@ const HELP_LINES = [
   "p"
  ],
  [
-  "- Setting it up (once): 1) discord.com/developers > New Application > Bot > Reset Token and copy it. 2) OAuth2 > URL Generator: tick bot, then the permissions Create Events and Manage Events; open the link and add the bot to the public server. 3) Events > Set Discord bot token and paste the token (it is kept in the script's private storage, not in this sheet). 4) Paste the public server's ID into Config > Discord Events Server ID. 5) Events > Sync Discord events now. The bot never needs to be online.",
+  "- Setting it up (once): 1) discord.com/developers > New Application > Bot > Reset Token and copy it. 2) OAuth2 > URL Generator: tick bot, then the permissions Create Events and Manage Events; open the link and add the bot to the public server. To let Update rename forum posts too, add the bot to the committee server as well with Manage Threads (and View Channels) on the forum channel. 3) Events > Set Discord bot token and paste the token (it is kept in the script's private storage, not in this sheet). 4) Paste the public server's ID into Config > Discord Events Server ID. 5) Events > Sync Discord events now. The bot never needs to be online.",
   "p"
  ],
  [
@@ -511,7 +512,11 @@ const HELP_LINES = [
   "p"
  ],
  [
-  "- Event name: the folder, tasks, calendar entries and the Discord post's first message use the new name. (Text inside the documents is not changed.)",
+  "- Event name: the old name is swapped for the new one inside the documents (like the date and venue); the folder, tasks, calendar entries, the Discord post's first message and the public Discord event use the new name.",
+  "p"
+ ],
+ [
+  "- Discord post title (\"yyyy-mm-dd Event Name\"): when the name or date changes, the Discord bot renames the post (it needs Manage Threads in the committee server's forum channel - see Discord events on the public server for setting up the bot). Without a bot, or if renaming fails, the report tells you the new title so you can rename the post by hand.",
   "p"
  ],
  [
@@ -535,7 +540,7 @@ const HELP_LINES = [
   "p"
  ],
  [
-  "Good to know: events created before this feature existed have no record of their old times, venue or officers, so only the date and name are compared the first time. If someone rewrote a date, time or venue in a document by hand, the script cannot find the old text and says so. The Discord post's title and tags keep their original values (Discord does not let the script change them).",
+  "Good to know: events created before this feature existed have no record of their old times, venue or officers, so only the date and name are compared the first time. If someone rewrote a date, time or venue in a document by hand, the script cannot find the old text and says so. The Discord post's tags keep their original values (Discord does not let the script change them).",
   "p"
  ],
  [
@@ -595,7 +600,7 @@ const HELP_LINES = [
   "p"
  ],
  [
-  "- Set Discord bot token: save (or remove, by leaving it blank) the bot token used for the public server's Discord events.",
+  "- Set Discord bot token: save (or remove, by leaving it blank) the bot token used for the public server's Discord events and for renaming forum posts on Update.",
   "p"
  ],
  [
@@ -965,6 +970,7 @@ function createSelectedEvent() {
     setText_(sheet, row, map, 'Applied Start', vars['{{START_TIME}}']);
     setText_(sheet, row, map, 'Applied End', vars['{{END_TIME}}']);
     setText_(sheet, row, map, 'Applied Venue', vars['{{VENUE}}']);
+    setText_(sheet, row, map, 'Applied Name', vars['{{EVENT_NAME}}']);
     setText_(sheet, row, map, 'Applied Officers', officerIds_(ev).join(',') || '-');
 
     // timeline
@@ -1061,22 +1067,29 @@ function updateSelectedEvent() {
     const name = cleanName_(ev['Event Name']);
     const folder = DriveApp.getFolderById(ev['Event ID']);
     const oldFolderName = folder.getName();
-    const oldName = oldFolderName.slice(11);                        // after "yyyy-mm-dd "
-    const oldFolderDate = parseIso_(oldFolderName.slice(0, 10));
     const newDateStr = fmt_(ev['Date'], 'yyyy-MM-dd');
     const folderNameNow = newDateStr + ' ' + name;
 
     // ---- work out what has changed since the event was created / last updated
+    // name and date before this update: from the folder ("yyyy-mm-dd Name"), or saved by a half-finished update
+    // (which may already have renamed the folder)
+    const fp = updateFingerprint_(ev, name);
+    let prog = { fp: fp, done: [], oldName: oldFolderName.slice(11), oldDate: oldFolderName.slice(0, 10) };
+    try {
+      const raw = String(ev['Update Progress'] || '');
+      if (raw && raw !== '-') {
+        const old = JSON.parse(raw);
+        if (old && old.fp === fp && Array.isArray(old.done)) prog = Object.assign({}, old, { oldName: old.oldName || prog.oldName, oldDate: old.oldDate || prog.oldDate });
+      }
+    } catch (e) { /* unreadable: start fresh */ }
+    const resuming = prog.done.length > 0;
+    const oldName = prog.oldName;
+    const oldFolderDate = parseIso_(prog.oldDate);
     const nameChanged = oldName !== name;
     const dateChanged = !!oldFolderDate && fmt_(oldFolderDate, 'yyyy-MM-dd') !== newDateStr;
     const missingFiles = templatesToCopy_(cfg, ev);                    // templates set on Config since the event was created
-    const fp = updateFingerprint_(ev, name);
-    let prog = { fp: fp, done: [] };
-    try {
-      const raw = String(ev['Update Progress'] || '');
-      if (raw && raw !== '-') { const old = JSON.parse(raw); if (old && old.fp === fp && Array.isArray(old.done)) prog = old; }
-    } catch (e) { /* unreadable: start fresh */ }
-    const resuming = prog.done.length > 0;
+    const postTitleNow = postTitle_(ev['Date'], name);
+    const postRetitle = !!ev['Thread ID'] && (prog.oldDate + ' ' + oldName).slice(0, 100) !== postTitleNow;
     const officersNow = officerIds_(ev);
     const officersKnown = String(ev['Applied Officers'] || '') !== '';       // older events have no record
     const officersBefore = officersKnown ? idsFrom_(ev['Applied Officers']) : [];
@@ -1084,7 +1097,7 @@ function updateSelectedEvent() {
     const officersRemoved = officersKnown ? officersBefore.filter(x => officersNow.indexOf(x) < 0) : [];
 
     const targets = docTargets_(ev);
-    const plan = buildChangePlan_(ev, oldFolderDate);
+    const plan = buildChangePlan_(ev, oldFolderDate, oldName);
 
     const discordEventChanged = discordEventsOn_(cfg) && !!ev['Discord Event ID'] &&
       String(ev['Applied Discord Event'] || '') !== String(discordEventPayload_(ev).fp || '');
@@ -1124,7 +1137,12 @@ function updateSelectedEvent() {
     // ---- dry run: show everything that will happen before touching anything
     const msg = [];
     if (plan.changes.length) msg.push('Text to be replaced in your documents:', '', ...previewChanges_(plan.changes, targets), '');
-    if (nameChanged) msg.push('• Name: "' + oldName + '" → "' + name + '" (folder, tasks, calendar and Discord are updated; text inside documents is not)', '');
+    if (nameChanged) msg.push('• Name: "' + oldName + '" → "' + name + '" (folder, tasks, calendar and Discord are updated)', '');
+    if (postRetitle) {
+      msg.push(botToken_()
+        ? '• Discord post title: renamed to "' + postTitleNow + '" by the Discord bot.'
+        : '• Discord post title: NOT renamed - no Discord bot is set up (Events > Set Discord bot token). Rename the post by hand to "' + postTitleNow + '".', '');
+    }
     if (missingFiles.length) msg.push('• Added from templates: ' + missingFiles.map(t => t.column).join(', ') + ' (an existing file of the same name in the folder is reused).', '');
     if (officersAdded.length || officersRemoved.length) {
       msg.push('• Officers: ' + (officersAdded.length ? officersAdded.length + ' added' : '') + (officersAdded.length && officersRemoved.length ? ', ' : '') + (officersRemoved.length ? officersRemoved.length + ' removed' : ''), '');
@@ -1270,7 +1288,8 @@ function updateSelectedEvent() {
     // ---- Discord: a note about what changed, and the first message refreshed
     if (cfg['Discord Webhook URL'] && ev['Thread ID'] && !postMadeNow && !postMissing) {
       step('Discord', () => {
-        const notes = plan.changes.map(c => c.label + ': ' + (c.old || '(blank)') + ' → ' + (c.new || '(blank)'));
+        const notes = plan.changes.filter(c => !(nameChanged && c.key === 'NAME'))
+          .map(c => c.label + ': ' + (c.old || '(blank)') + ' → ' + (c.new || '(blank)'));
         if (nameChanged) notes.push('Name: ' + oldName + ' → ' + name);
         filesAdded.forEach(c => notes.push(c + ' added'));
         if (officersAdded.length) notes.push('Officers added: ' + officersAdded.map(u => '<@' + u + '>').join(' '));
@@ -1288,6 +1307,23 @@ function updateSelectedEvent() {
         }
         catch (e) { out += ' (could not edit the first message: ' + e.message + ')'; }
         return out;
+      });
+    }
+
+    // ---- the forum post's title ("yyyy-mm-dd Name"): only the bot can rename it. Never fails the update - if it
+    //      can't be done the report says to rename the post by hand.
+    if (postRetitle && !postMissing) {
+      step('Discord post title', () => {
+        if (!botToken_()) {
+          log_('update', name, 'Discord post title', 'skipped', 'no bot token');
+          return '⚠ Discord post title: not renamed - no Discord bot is set up (Events > Set Discord bot token). Rename the post by hand to "' + postTitleNow + '".';
+        }
+        try { renameDiscordPost_(ev['Thread ID'], postTitleNow); }
+        catch (e) {
+          log_('update', name, 'Discord post title', 'FAILED', e.message);
+          return '⚠ Discord post title: the Discord bot could not rename it (' + e.message + '). Rename the post by hand to "' + postTitleNow + '".';
+        }
+        return '✓ Discord post title: ' + postTitleNow;
       });
     }
 
@@ -1309,13 +1345,14 @@ function updateSelectedEvent() {
       setText_(sheet, row, map, 'Applied Start', now['{{START_TIME}}']);
       setText_(sheet, row, map, 'Applied End', now['{{END_TIME}}']);
       setText_(sheet, row, map, 'Applied Venue', now['{{VENUE}}']);
+      setText_(sheet, row, map, 'Applied Name', now['{{EVENT_NAME}}']);
       setText_(sheet, row, map, 'Applied Officers', officersNow.join(',') || '-');
     }
 
     ui.alert((failed ? 'Updated with problems' : 'Updated') + ' - ' + newDateStr,
       report.join('\n') +
       (failed ? '\n\nSomething did not go through. Fix the cause and run Update again - parts that already worked are not repeated.' : '') +
-      '\n\nNo files were deleted. The Discord post\'s title keeps its original date and name (Discord does not let this script rename posts).',
+      '\n\nNo files were deleted.' + (ev['Thread ID'] ? ' The Discord post\'s tags keep their original values (Discord does not let this script change them).' : ''),
       ui.ButtonSet.OK);
   } catch (e) {
     ui.alert('Update failed:\n\n' + e.message);
@@ -1349,13 +1386,14 @@ const CHANGE_FIELDS = [
   { key: 'START', label: 'Start time', col: 'Applied Start', ph: '{{START_TIME}}' },
   { key: 'END', label: 'End time', col: 'Applied End', ph: '{{END_TIME}}' },
   { key: 'VENUE', label: 'Venue', col: 'Applied Venue', ph: '{{VENUE}}' },
+  { key: 'NAME', label: 'Event name', col: 'Applied Name', ph: '{{EVENT_NAME}}' },
 ];
 
 /**
  * Compares what was last written into the documents (Applied columns) with what the row says now.
  * Returns { changes: [{key,label,old,new}], warnings: [] }.
  */
-function buildChangePlan_(ev, folderDate) {
+function buildChangePlan_(ev, folderDate, folderName) {
   const now = placeholderValues_(ev);
   const text = v => (v === undefined || v === null || v instanceof Date) ? '' : String(v);
   const legacy = !text(ev['Applied Date']); // created by an older version: no record of what was written
@@ -1365,7 +1403,8 @@ function buildChangePlan_(ev, folderDate) {
     const nw = now[f.ph];
     let old = text(ev[f.col]);
     if (f.key === 'DATE' && !old && folderDate) old = fmt_(folderDate, 'EEEE d MMMM yyyy'); // fall back to the folder name
-    if (legacy && f.key !== 'DATE') {
+    if (f.key === 'NAME' && !old) { if (!folderName) return; old = folderName; }          // older events: the name in the folder
+    if (legacy && f.key !== 'DATE' && f.key !== 'NAME') {
       if (nw) warnings.push(f.label + ' cannot be swapped automatically this time: this event was created before the script kept a record of it. Edit it by hand in the documents once; future reschedules will handle it.');
       return;
     }
@@ -2842,12 +2881,44 @@ function discordThreadLink_(cfg, threadId) {
   return cfg['Discord Server ID'] && threadId ? 'https://discord.com/channels/' + cfg['Discord Server ID'] + '/' + threadId : '';
 }
 
+/** The forum post's title: "yyyy-mm-dd Event Name" (Discord allows 100 characters). */
+function postTitle_(date, name) {
+  return (fmt_(date, 'yyyy-MM-dd') + ' ' + name).slice(0, 100);
+}
+
+/**
+ * Renames a forum post (thread) with the bot - webhooks cannot. An archived post is unarchived first.
+ * Throws with a hint when Discord refuses (bot not in the server, missing Manage Threads, wrong token).
+ */
+function renameDiscordPost_(threadId, title) {
+  const path = '/channels/' + encodeURIComponent(threadId);
+  let res = discordBot_('patch', path, { name: title });
+  if (discordCode_(res) === 50083) {                       // archived: unarchive, then rename
+    const un = discordBot_('patch', path, { archived: false });
+    if (un.getResponseCode() >= 300) throw postRenameError_(un);
+    res = discordBot_('patch', path, { name: title });
+  }
+  if (res.getResponseCode() >= 300) throw postRenameError_(res);
+}
+
+function discordCode_(res) {
+  try { return Number(JSON.parse(res.getContentText()).code) || 0; } catch (e) { return 0; }
+}
+
+function postRenameError_(res) {
+  const code = res.getResponseCode();
+  const hint = code === 401 ? ' - the bot token is wrong or was reset (Events > Set Discord bot token).'
+    : code === 403 ? ' - the bot is not in the committee server, or lacks Manage Threads in the forum channel.'
+    : code === 404 ? ' - the post was not found (deleted, or the bot cannot see the forum channel).' : '';
+  return new Error('Discord returned ' + code + ': ' + res.getContentText().slice(0, 200) + hint);
+}
+
 function createDiscordPost_(cfg, ev, name, links, timeline, appliedTags) {
   const res = discordFetch_(cfg['Discord Webhook URL'] + '?wait=true', {
     method: 'post',
     contentType: 'application/json',
     payload: JSON.stringify({
-      thread_name: (fmt_(ev['Date'], 'yyyy-MM-dd') + ' ' + name).slice(0, 100),
+      thread_name: postTitle_(ev['Date'], name),
       content: postContent_(cfg, ev, name, links, timeline),
       flags: 4,
       allowed_mentions: { parse: [], users: officerIds_(ev), roles: postPingRoles_(cfg) },

@@ -124,6 +124,8 @@ token from step 4). Each row's note says what a blank value means:
 
 Leave rows marked "Filled in by the script" blank. If you set up scheduled events, run
 **Events > Set Discord bot token** and paste the bot token (it is stored in Script Properties, not in the Event Manager Sheet).
+The same bot can rename forum posts when **Update selected event** changes an event's name or date: add it to the committee
+server too, with **Manage Threads** on the forum channel. Without it, Update tells you the new title to set by hand.
 
 ### 6. Turn on reminders and posts
 

@@ -254,3 +254,107 @@ test('the forum post drops Mark done links rather than going over 2000 character
   assert.doesNotMatch(text, /Mark done/);
   assert.match(text, /Task 19/);
 });
+
+test('a resumed Update still reports the rename and date move after the folder was already renamed', () => {
+  const s = setup();
+  setConfig(s.h, { 'Root Folder ID': s.d.root.getId(), 'Discord Webhook URL': 'https://discord.com/api/webhooks/1/abc',
+    'Tag: Semester 1': '100000000000000001', 'Tag: 2027': '100000000000000002' });
+  s.add({ 'Event Name': 'Quiz Night', 'Date': new Date(2027, 2, 12) });
+  s.h.ctx.createSelectedEvent();
+
+  // first Update: the "Event updated" note fails after the folder was renamed
+  s.add({ 'Event Name': 'Trivia Night', 'Date': new Date(2027, 2, 19) });
+  s.h.setFetchResponder(r => (r.method === 'post' ? { code: 400, body: '{"message":"nope"}' } : null));
+  s.h.answer('YES');
+  s.h.ctx.updateSelectedEvent();
+  assert.match(s.h.alerts.pop(), /^Updated with problems/);
+  assert.strictEqual(s.h.ctx.DriveApp.getFolderById(s.get('Event ID')).getName(), '2027-03-19 Trivia Night');
+
+  // re-run: the folder name no longer shows the old name or date, but the note and dry run still do
+  s.h.setFetchResponder(() => ({ code: 200, body: '{"id":"111111111111111111","channel_id":"222222222222222222"}' }));
+  s.h.fetches.length = 0;
+  s.h.ctx.updateSelectedEvent();
+  assert.ok(s.h.alerts.find(a => /Name: "Quiz Night" → "Trivia Night"/.test(a)), 'dry run lists the rename');
+  const note = s.h.fetches.find(f => f.method === 'post' && /Event updated/.test(f.payload.content));
+  assert.match(note.payload.content, /Name: Quiz Night → Trivia Night/);
+  assert.match(note.payload.content, /Task due dates have been updated/);
+  assert.match(s.h.alerts.pop(), /^Updated - 2027-03-19/);
+  assert.strictEqual(s.get('Update Progress'), '-');
+});
+
+test('buildChangePlan_ swaps the event name, falling back to the folder name for older events', () => {
+  const { ctx } = loadCodeGs();
+  const base = { 'Event Name': 'Trivia Night', Date: new Date(2027, 2, 19), 'Start Time': '', 'End Time': '', Venue: 'Hall',
+    'Applied Date': 'Friday 19 March 2027', 'Applied Start': 'Start time TBD', 'Applied End': 'End time TBD', 'Applied Venue': 'Hall' };
+  let plan = ctx.buildChangePlan_(Object.assign({ 'Applied Name': 'Quiz Night' }, base), new Date(2027, 2, 19), 'Quiz Night');
+  assert.deepStrictEqual(Array.from(plan.changes, c => [c.key, c.old, c.new]), [['NAME', 'Quiz Night', 'Trivia Night']]);
+  plan = ctx.buildChangePlan_(base, new Date(2027, 2, 19), 'Quiz Night');                 // no Applied Name yet
+  assert.deepStrictEqual(Array.from(plan.changes, c => [c.key, c.old]), [['NAME', 'Quiz Night']]);
+  plan = ctx.buildChangePlan_(base, new Date(2027, 2, 19));                               // nothing known: no swap, no warning
+  assert.strictEqual(plan.changes.length, 0);
+  assert.strictEqual(plan.warnings.length, 0);
+});
+
+function renameSetup(token) {
+  const s = setup();
+  setConfig(s.h, { 'Root Folder ID': s.d.root.getId(), 'Discord Webhook URL': 'https://discord.com/api/webhooks/1/abc',
+    'Tag: Semester 1': '100000000000000001', 'Tag: 2027': '100000000000000002' });
+  if (token) s.h.props.DISCORD_BOT_TOKEN = token;
+  s.add({ 'Event Name': 'Quiz Night', 'Date': new Date(2027, 2, 12) });
+  s.h.ctx.createSelectedEvent();
+  assert.strictEqual(s.get('Applied Name'), 'Quiz Night');
+  s.add({ 'Event Name': 'Trivia Night' });
+  s.h.fetches.length = 0;
+  s.h.answer('YES');
+  return s;
+}
+const renames = s => s.h.fetches.filter(f => f.method === 'patch' && /\/api\/v10\/channels\/222222222222222222$/.test(f.url));
+
+test('Update renames the Discord post with the bot when the name changes', () => {
+  const s = renameSetup('bot-token');
+  s.h.ctx.updateSelectedEvent();
+  assert.ok(s.h.alerts.find(a => /Discord post title: renamed to "2027-03-12 Trivia Night" by the Discord bot/.test(a)));
+  const r = renames(s);
+  assert.strictEqual(r.length, 1);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(r[0].payload)), { name: '2027-03-12 Trivia Night' });
+  assert.strictEqual(r[0].headers.Authorization, 'Bot bot-token');
+  assert.match(s.h.alerts.pop(), /✓ Discord post title: 2027-03-12 Trivia Night/);
+  assert.strictEqual(s.get('Applied Name'), 'Trivia Night');
+  assert.strictEqual(s.get('Update Progress'), '-');
+  const note = s.h.fetches.find(f => f.method === 'post' && /Event updated/.test(f.payload.content));
+  assert.strictEqual(note.payload.content.match(/Quiz Night → Trivia Night/g).length, 1, 'name change listed once');
+});
+
+test('Update without a bot says to rename the Discord post by hand, and still finishes', () => {
+  const s = renameSetup('');
+  s.h.ctx.updateSelectedEvent();
+  assert.ok(s.h.alerts.find(a => /NOT renamed - no Discord bot is set up/.test(a)), 'dry run warns');
+  assert.strictEqual(renames(s).length, 0);
+  const report = s.h.alerts.pop();
+  assert.match(report, /^Updated - /);
+  assert.match(report, /⚠ Discord post title: not renamed - no Discord bot is set up .* Rename the post by hand to "2027-03-12 Trivia Night"/);
+  assert.strictEqual(s.get('Update Progress'), '-');
+});
+
+test('Update reports a failed rename (e.g. wrong token) and still finishes', () => {
+  const s = renameSetup('bad-token');
+  s.h.setFetchResponder(r => (/\/api\/v10\/channels\//.test(r.url) ? { code: 401, body: '{"message":"401: Unauthorized","code":0}' } : null));
+  s.h.ctx.updateSelectedEvent();
+  const report = s.h.alerts.pop();
+  assert.match(report, /^Updated - /);
+  assert.match(report, /⚠ Discord post title: the Discord bot could not rename it \(Discord returned 401.*bot token is wrong.*\)\. Rename the post by hand to "2027-03-12 Trivia Night"/);
+});
+
+test('Update unarchives an archived Discord post before renaming it', () => {
+  const s = renameSetup('bot-token');
+  let archived = true;
+  s.h.setFetchResponder(r => {
+    if (!/\/api\/v10\/channels\//.test(r.url)) return null;
+    if (r.payload && r.payload.archived === false) { archived = false; return { code: 200, body: '{}' }; }
+    return archived ? { code: 400, body: '{"message":"Thread is archived","code":50083}' } : { code: 200, body: '{}' };
+  });
+  s.h.ctx.updateSelectedEvent();
+  assert.deepStrictEqual(renames(s).map(f => JSON.stringify(f.payload)),
+    ['{"name":"2027-03-12 Trivia Night"}', '{"archived":false}', '{"name":"2027-03-12 Trivia Night"}']);
+  assert.match(s.h.alerts.pop(), /✓ Discord post title/);
+});

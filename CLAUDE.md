@@ -24,7 +24,10 @@ time-driven triggers, a web app for "Mark done" links). Never propose anything n
   into **Tasks** and a "Timeline" tab inside the Event Details doc, creates calendar entries (event + one all-day entry
   per task, coloured by type, title like "[POST] <event>"), and creates a Discord **forum post** (semester + year tags from Config).
 - **Update**: re-applies changed date/time/venue/name/officers: swaps text in docs (hidden "Applied …" snapshot columns),
-  renames/moves folder, adds files whose template was set since (`Files` step), recalculates task due dates, resyncs calendars, edits the Discord first message and posts a change note.
+  (and the event name, via hidden "Applied Name", falling back to the folder name), renames/moves folder, adds files whose template was set since (`Files` step), recalculates task due dates, resyncs calendars, edits the Discord first message and posts a change note,
+  renames the forum post ("yyyy-mm-dd Name") with the bot (`renameDiscordPost_`, PATCH /channels/{thread}, unarchives on 50083;
+  needs Manage Threads in the committee server) - no bot or failure = ⚠ "rename by hand", never fails the update.
+  Update Progress also stores the pre-update name/date (`oldName`/`oldDate`) so a resumed run still sees them.
   Dry-run popup first. **Never deletes files.** Resumable: hidden "Update Progress" column stores finished steps + fingerprint.
 - **Delete event**: the only place anything is trashed.
 - **Daily 8am trigger** (`sendDueReminders`): per-event reminders in each event's thread (due within N days + overdue,
@@ -73,7 +76,7 @@ Type, Sponsor, Collaborators, Notes / Comments) and green divider columns "<- Ma
 - Secrets (e.g. a future bot token) go in **Script Properties**, never in the sheet.
 
 ## Gotchas learned
-- Discord webhooks can't make real buttons, rename posts, change tags or pin.
+- Discord webhooks can't make real buttons, rename posts, change tags or pin (the bot token renames posts on Update).
 - Forum webhook posts need `thread_name` and return the thread id in `channel_id`; the first message of a forum post
   has the same id as the thread (edit via `/messages/{threadId}?thread_id={threadId}`).
 - Bound scripts copy with the sheet, but triggers, web-app deployment, authorization and Script Properties do not.
@@ -93,7 +96,7 @@ No unrequested features. Ask before big design changes; otherwise implement and 
    when the event completes/cancels/vanishes. State (event id, role id, user IDs given the role) in a hidden tab so it never
    lists guild members (privileged intent). Bot needs Manage Roles, role above managed roles. Handle 404 for departed members,
    250-role cap, recurring events (probably unsupported), ≤1 h lag. Resumable under the time budget.
-3. Not yet agreed: bot token for renaming/retagging/pinning forum posts; Run Sheet doc template; "Show publicly" column;
+3. Not yet agreed: bot token for retagging/pinning forum posts; Run Sheet doc template; "Show publicly" column;
    venue/time-slot clash check; archive-finished-events action; ownership on a shared club account / Shared Drive;
    splitting Code.gs into several files or using clasp.
 
