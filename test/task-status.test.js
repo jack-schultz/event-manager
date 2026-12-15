@@ -63,13 +63,13 @@ test('timeline shows done / overdue / open markers and a progress count', () => 
   assert.match(ctx.buildDiscordContent_(EV, 'Quiz', {}, [], []), /\*\*Timeline\*\*$/, 'no count without tasks');
 });
 
-test('2000-character fallback still drops the links and keeps every task with the new markers', () => {
+test('2000-character limit keeps the links that fit, and keeps every task with the new markers', () => {
   const { ctx } = loadCodeGs();
   const today = ctx.startOfDay_(new Date());
   const timeline = Array.from({ length: 20 }, (_, i) => ({ task: 'Task ' + i, owner: 'Someone', due: ctx.addDays_(today, i - 5), taskId: 'x'.repeat(36), done: i < 2 }));
   const text = ctx.buildDiscordContent_(EV, 'Quiz', {}, timeline, [], 'https://script.google.com/macros/s/' + 'A'.repeat(70) + '/exec');
   assert.ok(text.length <= 2000);
-  assert.doesNotMatch(text, /Mark done/);
+  assert.match(text, /Task 2 \(Someone\) — \[Mark done\]/, 'the soonest open task has a link');
   assert.match(text, /\(2\/20 done\)/);
   assert.match(text, /⚠️ .*Task 2/);
   assert.match(text, /◽ .*Task 19/);
@@ -164,4 +164,41 @@ test('Open Tasks sits right after "Auto ->"; Applied Post is hidden plain text',
   assert.strictEqual(s.em['Open Tasks'], s.em['Auto ->'] + 1);
   assert.ok(s.h.consts.HEADER_NOTES.Events['Open Tasks']);
   assert.ok(s.h.consts.HEADER_NOTES.Events['Applied Post']);
+});
+
+test('a new post (0/6 done) slightly over the limit loses one link, not all of them', () => {
+  const { ctx } = loadCodeGs();
+  const today = ctx.startOfDay_(new Date());
+  // latest first, to show links go by due date and not by position
+  const timeline = Array.from({ length: 6 }, (_, i) => ({ task: 'Task ' + i, due: ctx.addDays_(today, 10 - i), taskId: 'id' + i + '-'.repeat(33) }));
+  const base = 'https://script.google.com/macros/s/' + 'A'.repeat(73) + '/exec';
+  const links = n => ({ folder: 'https://drive.google.com/' + 'f'.repeat(n) });
+  const count = n => (ctx.buildDiscordContent_(EV, 'Quiz', links(n), timeline, [], base).match(/\[Mark done\]/g) || []).length;
+  let n = 0;
+  while (count(n) === 6) n++;
+  const text = ctx.buildDiscordContent_(EV, 'Quiz', links(n), timeline, [], base);
+  assert.ok(n > 0 && text.length <= 2000);
+  assert.strictEqual(count(n), 5);
+  assert.match(text, /\(0\/6 done\)/);
+  assert.match(text, /Task 0$/m, 'the task due last goes without');
+  assert.match(text, /Task 5 — \[Mark done\]/);
+});
+
+test('new Task IDs are short, unique and never look like a number to Sheets', () => {
+  const { h } = setup([{ name: 'Quiz', id: 'E1', tasks: [{ task: 'A', days: 1 }, { task: 'B', days: 2 }] }]);
+  const tasks = h.ss.getSheetByName('Tasks');
+  const ids = tasks.getRange(2, h.ctx.headerMap_(tasks)['Task ID'], 2, 1).getValues().map(r => r[0]);
+  ids.forEach(id => assert.match(id, /^t[0-9a-f]{11}$/));
+  assert.notStrictEqual(ids[0], ids[1]);
+});
+
+test('file links in the post lose the usp parameter and nothing else', () => {
+  const { ctx } = loadCodeGs();
+  const u = 'https://docs.google.com/document/d/ID/edit';
+  assert.strictEqual(ctx.shortDriveUrl_(u + '?usp=drivesdk'), u);
+  assert.strictEqual(ctx.shortDriveUrl_(u + '?usp=drivesdk&resourcekey=0-a'), u + '?resourcekey=0-a');
+  assert.strictEqual(ctx.shortDriveUrl_(u + '?resourcekey=0-a&usp=drivesdk'), u + '?resourcekey=0-a');
+  assert.strictEqual(ctx.shortDriveUrl_(u + '?usp=drivesdk#gid=0'), u + '#gid=0');
+  assert.strictEqual(ctx.shortDriveUrl_(u), u);
+  assert.ok(ctx.buildDiscordContent_(EV, 'Quiz', { details: u + '?usp=drivesdk' }, [], []).includes('[Event Details](<' + u + '>)'));
 });

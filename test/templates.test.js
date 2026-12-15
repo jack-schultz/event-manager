@@ -249,14 +249,17 @@ test('the forum post timeline has a Mark done link per task, and Update strikes 
   assert.ok(edit.payload.content.includes('t=' + rows[1][m['Task ID'] - 1]), 'open tasks keep their link');
 });
 
-test('the forum post drops Mark done links rather than going over 2000 characters', () => {
+test('the forum post keeps the Mark done links that fit in 2000 characters, soonest due first', () => {
   const { ctx } = loadCodeGs();
   const ev = { 'Date': new Date(2027, 2, 12), 'Start Time': '', 'End Time': '', 'Venue': '', 'Event Officers Discord IDs': '' };
   const timeline = Array.from({ length: 20 }, (_, i) => ({ task: 'Task ' + i, owner: '', due: new Date(2027, 2, i + 1), taskId: 'x'.repeat(36) }));
   const text = ctx.buildDiscordContent_(ev, 'Quiz', {}, timeline, [], 'https://script.google.com/macros/s/' + 'A'.repeat(70) + '/exec');
   assert.ok(text.length <= 2000);
-  assert.doesNotMatch(text, /Mark done/);
-  assert.match(text, /Task 19/);
+  assert.match(text, /Task 0 — \[Mark done\]\(<[^>]*\?t=x{36}>\)/);
+  assert.match(text, /Task 19$/, 'the last task is listed whole, without a link');
+  const linked = text.split('\n').filter(l => l.startsWith('•')).map(l => l.includes('[Mark done]'));
+  assert.strictEqual(linked.length, 20);
+  assert.ok(linked.lastIndexOf(true) < linked.indexOf(false), 'only the latest tasks go without');
 });
 
 test('a resumed Update still reports the rename and date move after the folder was already renamed', () => {

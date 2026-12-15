@@ -319,7 +319,7 @@ function setupSheets() {
   );
 }
 
-const HELP_VERSION = '2026-12-15c';
+const HELP_VERSION = '2026-12-15d';
 const HELP_LINES = [
  [
   "Club Event Manager - how to use this sheet",
@@ -418,7 +418,7 @@ const HELP_LINES = [
   "p"
  ],
  [
-  "- A post in your Discord forum channel with the semester and year tags, links, the date and venue, the officers, the roles in Config > Post Ping Role IDs (pinged once, when the post is made) and the timeline: a progress count (e.g. 3/7 done) and each task as ✅ done (struck through), ⚠️ overdue or ◽ open, open tasks with a Mark done link if Config > Web App URL is set. The timeline is kept current at 8am, right after a Mark done link is used, on Update event and by Events > Refresh task status now (only edited when something changed; an archived thread is skipped until someone posts in it). The Open Tasks column on the Events tab shows the same count.",
+  "- A post in your Discord forum channel with the semester and year tags, links, the date and venue, the officers, the roles in Config > Post Ping Role IDs (pinged once, when the post is made) and the timeline: a progress count (e.g. 3/7 done) and each task as ✅ done (struck through), ⚠️ overdue or ◽ open, open tasks with a Mark done link if Config > Web App URL is set (Discord limits a message to 2000 characters: when not every link fits, the tasks due soonest get one). The timeline is kept current at 8am, right after a Mark done link is used, on Update event and by Events > Refresh task status now (only edited when something changed; an archived thread is skipped until someone posts in it). The Open Tasks column on the Events tab shows the same count.",
   "p"
  ],
  [
@@ -2516,7 +2516,7 @@ function appendTaskRows_(eventId, eventName, timeline) {
     put('Due Date', t.due);
     put('Offset Days', t.offset);
     put('Done', false);
-    put('Task ID', Utilities.getUuid());
+    put('Task ID', newTaskId_());
     put('Calendar Title', fixed[0]);
     put('Colour', fixed[1]);
     put('Discord Users', t.users || '');
@@ -2871,6 +2871,19 @@ function eventRowById_(eventId) {
   return null;
 }
 
+/**
+ * Random 12-character Task ID, short so more Mark done links fit in a Discord message. Starts with a letter because Sheets
+ * would turn an ID like 123456789012 or 12345678e012 into a number. (Older tasks keep their 36-character IDs.)
+ */
+function newTaskId_() {
+  return 't' + Utilities.getUuid().replace(/-/g, '').slice(0, 11);
+}
+
+/** A Drive link without the "usp=..." tracking parameter Google adds; other parameters (e.g. resourcekey) are kept. */
+function shortDriveUrl_(url) {
+  return String(url).replace(/([?&])usp=[^&#]*(&?)/, (m, start, more) => more ? start : '');
+}
+
 /** Mark done link for a task ('' without a web app URL or Task ID). */
 function markDoneUrl_(base, taskId) {
   return base && taskId ? base + (base.indexOf('?') >= 0 ? '&' : '?') + 't=' + taskId : '';
@@ -2878,8 +2891,8 @@ function markDoneUrl_(base, taskId) {
 
 /**
  * First message of the forum post. The timeline heading shows progress ("3/7 done"); each task is ✅ done (struck through),
- * ⚠️ overdue or ◽ open, and open tasks get a Mark done link when Config > Web App URL is set (base). If the links would push
- * it past Discord's 2000 characters they are left out.
+ * ⚠️ overdue or ◽ open, and open tasks get a Mark done link when Config > Web App URL is set (base). Discord allows
+ * 2000 characters: when the links don't all fit, the tasks due soonest get them and the rest go without.
  */
 function buildDiscordContent_(ev, name, links, timeline, roles, base) {
   const lines = [
@@ -2891,7 +2904,7 @@ function buildDiscordContent_(ev, name, links, timeline, roles, base) {
   [[':file_folder:', 'Event folder', links.folder], [':page_facing_up:', 'Event Details', links.details],
    [':bar_chart:', 'Slides', links.slides], [':clipboard:', 'Feedback form', links.form],
    [':fork_and_knife:', 'Catering order', links.catering]]
-    .forEach(l => { if (l[2]) lines.push(l[0] + ' [' + l[1] + '](<' + l[2] + '>)'); });
+    .forEach(l => { if (l[2]) lines.push(l[0] + ' [' + l[1] + '](<' + shortDriveUrl_(l[2]) + '>)'); });
   const officers = officerIds_(ev);
   if (officers.length) lines.push('', ':busts_in_silhouette: **Officers:** ' + officers.map(u => '<@' + u + '>').join(' '));
   if (roles && roles.length) lines.push('', ':loudspeaker: ' + roles.map(r => '<@&' + r + '>').join(' '));
@@ -2899,15 +2912,25 @@ function buildDiscordContent_(ev, name, links, timeline, roles, base) {
   const c = taskCounts_(timeline, today);
   lines.push('', '**Timeline**' + (c.total ? ' (' + c.done + '/' + c.total + ' done)' : ''));
   // ✅ done (struck through), ⚠️ overdue (open and due before today), ◽ open
-  const timelineLines = withLinks => timeline.map(t => {
+  const urls = timeline.map(t => t.done ? '' : markDoneUrl_(base, t.taskId));
+  const linkText = i => ' — [Mark done](<' + urls[i] + '>)';
+  const taskLines = timeline.map(t => {
     const text = fmt_(t.due, 'EEE d MMM') + ' — ' + t.task + (t.owner ? ' (' + t.owner + ')' : '');
     if (t.done) return '• ✅ ~~' + text + '~~';
-    const marker = t.due instanceof Date && t.due < today ? '⚠️' : '◽';
-    const url = withLinks ? markDoneUrl_(base, t.taskId) : '';
-    return '• ' + marker + ' ' + text + (url ? ' — [Mark done](<' + url + '>)' : '');
+    return '• ' + (t.due instanceof Date && t.due < today ? '⚠️' : '◽') + ' ' + text;
   });
-  const full = lines.concat(timelineLines(true)).join('\n');
-  return (full.length <= 2000 ? full : lines.concat(timelineLines(false)).join('\n')).slice(0, 2000);
+  // add links while they fit, soonest due first
+  let room = 2000 - lines.concat(taskLines).join('\n').length;
+  timeline.map((t, i) => i).filter(i => urls[i])
+    .sort((a, b) => (timeline[a].due - timeline[b].due) || (a - b))
+    .every(i => {
+      const link = linkText(i);
+      if (link.length > room) return false;
+      room -= link.length;
+      taskLines[i] += link;
+      return true;
+    });
+  return lines.concat(taskLines).join('\n').slice(0, 2000);
 }
 
 /**
@@ -3397,7 +3420,7 @@ function ensureTaskIds_(sh) {
   const tid = sh.getRange(1, tmap['Task ID'], maxR, 1).getValues();
   let changed = false;
   for (let i = 1; i < maxR; i++) {
-    if (ev[i][0] !== '' && tid[i][0] === '') { tid[i][0] = Utilities.getUuid(); changed = true; }
+    if (ev[i][0] !== '' && tid[i][0] === '') { tid[i][0] = newTaskId_(); changed = true; }
   }
   if (changed) sh.getRange(1, tmap['Task ID'], maxR, 1).setValues(tid);
 }
