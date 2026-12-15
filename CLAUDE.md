@@ -14,10 +14,15 @@ Google Apps Script project **bound to a Google Sheet** that automates event admi
 time-driven triggers, a web app for "Mark done" links). Never propose anything needing an always-on process.
 
 ## What it does
-- Events tab: one row per event (name, date, start/end time, venue, officers' Discord IDs, optional semester, status).
+- Events tab: one row per event (name, date, optional end date, start/end time, venue, officers' Discord IDs, optional semester, status).
   Menu **Events**: Create / Update / Delete selected event, Re-sync task calendar, Send reminders now,
   Install daily reminders (8am), Refresh task status now, Create/refresh Tasks post, Create/refresh public events list, First-time setup.
 - Semesters: Config `Semester Start Months` (default `1,7`, `none` = no Sem folders/tags) via `semesterStarts_`/`semesterFor_(date, override, cfg)`.
+- **Multi-day**: optional "End Date" (blank/TBD = single-day). Start Time = first day, End Time = last day. Always go through
+  `endDate_`/`isMultiDay_`, `dateText_` ({{DATE}}), `whenText_` (forum post, public list), `eventTimes_` (calendar, Discord event)
+  and `taskDue_` (offsets > 0 count from the last day, others from the first). Folder, post title, semester and the Discord event
+  window use the first day. Multi-day needs both times for a timed calendar entry / public Discord event, else all-day / skipped.
+  Single-day output must stay identical (fingerprints). A bad End Date stops Create/Update (`endDateProblem_`).
 - **Create**: warns on date clashes (calendars + Known External Events tab + other rows), makes Drive folder
   `<root>/<year>/Sem <n>/yyyy-mm-dd <Event Name>`, copies up to 4 templates (Event Details doc, Slides, Feedback Form,
   Catering Order sheet – each only if its template ID is set; bad ID = skipped with ⚠; `TEMPLATE_FILES`/`copyTemplates_`), replaces `{{PLACEHOLDERS}}`, builds a timeline from **Timeline Template**

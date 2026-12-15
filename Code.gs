@@ -31,7 +31,7 @@ const TAB = {
 };
 
 const EVENT_HEADERS = [
-  'Event Name', 'Date', 'Start Time', 'End Time', 'Tentative Bookings', 'Venue', 'Event Officers Discord IDs',
+  'Event Name', 'Date', 'End Date', 'Start Time', 'End Time', 'Tentative Bookings', 'Venue', 'Event Officers Discord IDs',
   'Type', 'Sponsor', 'Collaborators', 'Notes / Comments',
   'Semester (optional)', 'Public Description', '<- Manual', 'Status', 'Auto ->',
   'Open Tasks', 'Folder', 'Event Details', 'Slides', 'Catering Order', 'Feedback Form', 'Discord Thread',
@@ -73,9 +73,10 @@ const EVENT_ROW_DEFAULTS = { 'Venue': 'Venue TBD', 'Sponsor': 'Sponsors TBD' };
 const HEADER_NOTES = {
  "Events": {
   "Event Name": "Used in the folder name, calendar entries, Discord post and as {{EVENT_NAME}} in your templates. To rename an event later, edit this and run Events > Update selected event.",
-  "Date": "Type a real date (e.g. 12/03/2027). You choose it - the script only warns about clashes. To change it after the event is created, edit it and run Events > Update selected event.",
+  "Date": "Type a real date (e.g. 12/03/2027); for an event over several days this is the first day. You choose it - the script only warns about clashes. To change it after the event is created, edit it and run Events > Update selected event.",
+  "End Date": "Optional, for events longer than one day: the last day, as a real date. Blank = a single-day event (also when it finishes after midnight). Start Time is then on the first day and End Time on the last, and {{DATE}} becomes e.g. \"Friday 5 – Sunday 7 March 2027\". Changed later? Run Update selected event.",
   "Start Time": "Time of day, e.g. 6:00 PM. Not known yet? Leave blank or type TBD: all-day calendar entry, \"Start time TBD\" in the documents, no public Discord event. Used as {{START_TIME}}. Filled in or changed later? Run Update selected event and the documents get the real time.",
-  "End Time": "Time of day, e.g. 8:00 PM. Not known yet? Leave blank or type TBD: the calendar entry ends 2 hours after the start, \"End time TBD\" in the documents. Used as {{END_TIME}}. Filled in or changed later? Run Update selected event.",
+  "End Time": "Time of day, e.g. 8:00 PM. Not known yet? Leave blank or type TBD: the calendar entry ends 2 hours after the start (a multi-day event is all-day until you fill it in, with no public Discord event), \"End time TBD\" in the documents. Used as {{END_TIME}}. Filled in or changed later? Run Update selected event.",
   "Tentative Bookings": "Optional, for your own notes (e.g. rooms or dates held but not confirmed). Not used by the script.",
   "Venue": "Pick from the dropdown - add new venues to the Locations list on the Dropdown Options tab. Used as {{VENUE}} and as the calendar location. Changed later? Run Update selected event.",
   "Event Officers Discord IDs": "The officers organising this event (can be blank; the first 10 are used). Pick them from the dropdown - add people to the Officers list on the Dropdown Options tab as Name (Discord ID), e.g. Alex Smith (123456789012345678). You can also paste bare Discord user IDs, separated by commas. Only the IDs are used; the names are just for you. To pick several officers in one cell, turn on multiple selections once: select this column > Data > Data validation > click the rule > tick Allow multiple selections > Done (First-time setup leaves that rule alone). They are @mentioned in every Discord notification for the event. Keep this column as Plain text. After changing it, run Update selected event to announce who was added or removed. (Discord: turn on Developer Mode, right-click a person > Copy User ID.)",
@@ -115,7 +116,7 @@ const HEADER_NOTES = {
   "Task": "Copied from the Timeline Template when the event was created. Safe to reword for this event.",
   "Owner": "Who is responsible. Shown in reminders and the calendar entry.",
   "Due Date": "Event date + Offset Days. Update recalculates it, so change the event date rather than this cell.",
-  "Offset Days": "Days from the event date (negative = before, positive = after). Used when you run Update.",
+  "Offset Days": "Days from the event date (negative = before, positive = after; for a multi-day event, after its last day). Used when you run Update.",
   "Done": "Tick when the task is finished - reminders skip it. People can also tick it with the Mark done link in Discord. With Config > Remove Done Tasks From Calendar on, its calendar entry is removed too.",
   "Task ID": "Random ID used by the Mark done link. Don't edit.",
   "Calendar Title": "Title of this task's calendar entry. {{EVENT_NAME}} is replaced by the event's name.",
@@ -129,7 +130,7 @@ const HEADER_NOTES = {
  },
  "Timeline Template": {
   "Task": "The task name. Every new event gets one task per row here. First-time setup fills in 7 example tasks when this tab is empty - replace them with your club's own. Renaming a task here doesn't rename it on events that already exist.",
-  "Offset Days": "Days relative to the event date. Negative = before (-7 = a week before), positive = after (1 = the day after).",
+  "Offset Days": "Days relative to the event date. Negative = before (-7 = a week before), positive = after (1 = the day after). For a multi-day event 0 and negative count from the first day, positive from the last.",
   "Owner": "Who is responsible - free text, shown in reminders, the timeline and the calendar entry.",
   "Calendar Title": "Title of the task's calendar entry, e.g. [POST] {{EVENT_NAME}}. {{EVENT_NAME}} (or <event name>) becomes the event's name.",
   "Colour": "Colour of the task's calendar entry - pick from the list. Give each type of task its own colour.",
@@ -193,7 +194,7 @@ const CONFIG_GROUPS = [
   { title: 'DISCORD BOT REQUIRED', background: '#5865f2', rowBackground: null,
     note: 'Optional, and these only work with a Discord bot. Create one (Discord Developer Portal > New Application > Bot > Reset Token), add it to your public server with Create Events and Manage Events, then save its token with Events > Set Discord bot token. Optionally add it to the committee server too, with Manage Threads on the forum channel, so Update can rename forum posts. The token is kept in the script\'s private storage, never in this sheet.', keys: [
     ['Discord Events Server ID', '', 'Optional. ID of the PUBLIC Discord server where upcoming events are created as Discord events (right-click the server > Copy Server ID). Needs a Discord bot in that server with Create Events and Manage Events; its token is saved with Events > Set Discord bot token (kept in the script\'s private storage, not in this sheet). Blank = feature off.'],
-    ['Discord Events Days Ahead', '14', 'Optional (default 14). Events are created on the public Discord server once they are this many days away (14 = two weeks). Events without a Start Time (blank or TBD) are skipped.'],
+    ['Discord Events Days Ahead', '14', 'Optional (default 14). Events are created on the public Discord server once they are this many days away (14 = two weeks). Events without a Start Time (blank or TBD) are skipped, and multi-day events without an End Time.'],
   ] },
 ];
 const CONFIG_KEYS = [].concat(...CONFIG_GROUPS.map(g => g.keys));
@@ -237,7 +238,7 @@ function setupSheets() {
   setDropdown_(events.getRange(2, map['Status'], 500, 1),
     SpreadsheetApp.newDataValidation().requireValueInList(STATUS_VALUES, true).setAllowInvalid(false)
       .setHelpText('Leave blank until the event is created. Created = set by the script. Done, Cancelled or Archived stop reminders.').build());
-  events.getRange(2, map['Date'], 500, 1).setNumberFormat('ddd d mmm yyyy');
+  ['Date', 'End Date'].forEach(h => events.getRange(2, map[h], 500, 1).setNumberFormat('ddd d mmm yyyy'));
   events.getRange(2, map['Start Time'], 500, 1).setNumberFormat('h:mm am/pm');
   events.getRange(2, map['End Time'], 500, 1).setNumberFormat('h:mm am/pm');
   placeOfficersColumn_(events);
@@ -318,7 +319,7 @@ function setupSheets() {
   );
 }
 
-const HELP_VERSION = '2026-12-15';
+const HELP_VERSION = '2026-12-15b';
 const HELP_LINES = [
  [
   "Club Event Manager - how to use this sheet",
@@ -366,6 +367,10 @@ const HELP_LINES = [
  ],
  [
   "1. On the Events tab add a row: Event Name, Date, Start Time, End Time, Venue and Event Officers Discord IDs (pick officers from the dropdown). If a Catering Order template is set, a Catering Order sheet is made for every event - if the event needs no catering, just don't use it. Leave Status blank. Semester is optional. Tentative Bookings, Type, Sponsor, Collaborators and Notes / Comments are for the committee - the script doesn't use them.",
+  "p"
+ ],
+ [
+  "For an event over several days, also fill in End Date (the last day). Start Time is then when it starts on the first day and End Time when it finishes on the last: it stays one row, one folder, one Discord post and one calendar entry. Leave End Date blank for a single-day event. For a weekly series or separate dates, use one row per date.",
   "p"
  ],
  [
@@ -441,7 +446,7 @@ const HELP_LINES = [
   "p"
  ],
  [
-  "- Discord events on the public server: each upcoming event (Status Created, within Config > Discord Events Days Ahead, 14 by default) gets a Discord event on your PUBLIC server, showing its name, time, venue as the location, and the Public Description column (optional - write it for the public, never put internal links there). Events without a Start Time (blank or TBD) are skipped (and logged) until you fill one in.",
+  "- Discord events on the public server: each upcoming event (Status Created, within Config > Discord Events Days Ahead, 14 by default) gets a Discord event on your PUBLIC server, showing its name, time, venue as the location, and the Public Description column (optional - write it for the public, never put internal links there). Events without a Start Time (blank or TBD), and multi-day events without an End Time, are skipped (and logged) until you fill one in.",
   "p"
  ],
  [
@@ -485,7 +490,7 @@ const HELP_LINES = [
   "p"
  ],
  [
-  "- To change standard tasks, edit the Timeline Template tab. Offset Days is relative to the event date (negative = before, positive = after). Changes only affect events created afterwards; edit the Tasks tab for events that already exist.",
+  "- To change standard tasks, edit the Timeline Template tab. Offset Days is relative to the event date (negative = before, positive = after). For a multi-day event, 0 and negative offsets count from the first day and positive ones from the last, so +1 is the day after it ends. Changes only affect events created afterwards; edit the Tasks tab for events that already exist.",
   "p"
  ],
  [
@@ -493,7 +498,7 @@ const HELP_LINES = [
   "p"
  ],
  [
-  "- Known External Events: add other clubs' or the university's events (Date, Event, Club) so they count in the clash check.",
+  "- Known External Events: add other clubs' or the university's events (Date, Event, Club) so they count in the clash check. One date per row: add a row for each day of a longer event.",
   "p"
  ],
  [
@@ -513,7 +518,7 @@ const HELP_LINES = [
   "p"
  ],
  [
-  "- Date, start time, end time, venue: the text is swapped inside whichever of the Event Details doc (every tab), Slides, Catering Order and Feedback Form the event has; the folder is renamed and moved; task due dates, the Timeline tab and all calendar entries move. A time left blank or TBD is written as \"Start time TBD\" / \"End time TBD\" in the documents, so filling it in later and running Update swaps in the real time.",
+  "- Date, end date, start time, end time, venue: the text is swapped inside whichever of the Event Details doc (every tab), Slides, Catering Order and Feedback Form the event has; the folder is renamed and moved; task due dates, the Timeline tab and all calendar entries move. A time left blank or TBD is written as \"Start time TBD\" / \"End time TBD\" in the documents, so filling it in later and running Update swaps in the real time.",
   "p"
  ],
  [
@@ -625,7 +630,7 @@ const HELP_LINES = [
   "h2"
  ],
  [
-  "- Events: one row per event. Everything left of the green \"<- Manual\" column is yours: Event Name, Date, Start Time, End Time, Venue, Event Officers Discord IDs, optionally Semester and Public Description, plus Tentative Bookings, Type, Sponsor, Collaborators and Notes / Comments (for the committee only - not used by the script). Status is a dropdown. Everything right of \"Auto ->\" is filled in by the script (Open Tasks gives a one-glance count of each event's tasks still to do) - leave the ID columns alone. The hidden \"Applied …\" columns are the script's memory of what it last set up; don't edit them. Empty rows start with Venue TBD and Sponsors TBD.",
+  "- Events: one row per event. Everything left of the green \"<- Manual\" column is yours: Event Name, Date, End Date (only for multi-day events), Start Time, End Time, Venue, Event Officers Discord IDs, optionally Semester and Public Description, plus Tentative Bookings, Type, Sponsor, Collaborators and Notes / Comments (for the committee only - not used by the script). Status is a dropdown. Everything right of \"Auto ->\" is filled in by the script (Open Tasks gives a one-glance count of each event's tasks still to do) - leave the ID columns alone. The hidden \"Applied …\" columns are the script's memory of what it last set up; don't edit them. Empty rows start with Venue TBD and Sponsors TBD.",
   "p"
  ],
  [
@@ -930,6 +935,7 @@ function createSelectedEvent() {
       ui.alert('This row needs an Event Name and a Date (as a real date) first.');
       return;
     }
+    if (endDateProblem_(ev)) { ui.alert(endDateProblem_(ev)); return; }
     if (STATUS_VALUES.indexOf(ev['Status']) >= 0) {
       ui.alert('This event has already been created (Status: ' + ev['Status'] + '). Use "Update selected event" if you changed something.');
       return;
@@ -944,7 +950,7 @@ function createSelectedEvent() {
     const clashes = findClashes_(cfg, ev, row, null);
     if (clashes.length) {
       const r = ui.alert(
-        'Possible clash on ' + fmt_(ev['Date'], 'EEE d MMM yyyy'),
+        'Possible clash on ' + whenText_({ 'Date': ev['Date'], 'End Date': ev['End Date'] }, 'EEE d MMM yyyy'),
         clashes.join('\n') + '\n\nCreate the event anyway?',
         ui.ButtonSet.YES_NO
       );
@@ -983,7 +989,7 @@ function createSelectedEvent() {
 
     // timeline
     guard_('building the timeline');
-    const timeline = buildTimeline_(ev['Date']);
+    const timeline = buildTimeline_(ev);
     writeTasks_(folder.getId(), name, timeline);
     let calNote = '';
     try {
@@ -1071,6 +1077,7 @@ function updateSelectedEvent() {
 
     if (!ev['Event ID']) { ui.alert('This event has not been created yet. Use "Create selected event".'); return; }
     if (!(ev['Date'] instanceof Date)) { ui.alert('The Date cell is not a real date.'); return; }
+    if (endDateProblem_(ev)) { ui.alert(endDateProblem_(ev)); return; }
 
     const name = cleanName_(ev['Event Name']);
     const folder = DriveApp.getFolderById(ev['Event ID']);
@@ -1094,7 +1101,6 @@ function updateSelectedEvent() {
     const oldName = prog.oldName;
     const oldFolderDate = parseIso_(prog.oldDate);
     const nameChanged = oldName !== name;
-    const dateChanged = !!oldFolderDate && fmt_(oldFolderDate, 'yyyy-MM-dd') !== newDateStr;
     const missingFiles = templatesToCopy_(cfg, ev);                    // templates set on Config since the event was created
     const postTitleNow = postTitle_(ev['Date'], name);
     const postRetitle = !!ev['Thread ID'] && (prog.oldDate + ' ' + oldName).slice(0, 100) !== postTitleNow;
@@ -1106,6 +1112,8 @@ function updateSelectedEvent() {
 
     const targets = docTargets_(ev);
     const plan = buildChangePlan_(ev, oldFolderDate, oldName);
+    // the folder name only holds the first day; a changed End Date shows up as a change of the date text
+    const dateChanged = (!!oldFolderDate && fmt_(oldFolderDate, 'yyyy-MM-dd') !== newDateStr) || plan.changes.some(c => c.key === 'DATE');
     // e.g. only the Semester column (or Config > Semester Start Months) changed: the folder name stays, but it must move
     const folderMove = prog.done.indexOf('Folder') < 0 && folderMisplaced_(cfg, ev, folder);
 
@@ -1132,7 +1140,7 @@ function updateSelectedEvent() {
     if (dateChanged) {
       const clashes = findClashes_(cfg, ev, row, ev['Calendar Event ID']);
       if (clashes.length) {
-        const r = ui.alert('Possible clash on ' + fmt_(ev['Date'], 'EEE d MMM yyyy'),
+        const r = ui.alert('Possible clash on ' + whenText_({ 'Date': ev['Date'], 'End Date': ev['End Date'] }, 'EEE d MMM yyyy'),
           clashes.join('\n') + '\n\nUpdate anyway?', ui.ButtonSet.YES_NO);
         if (r !== ui.Button.YES) return;
       }
@@ -1225,7 +1233,7 @@ function updateSelectedEvent() {
         data.forEach((r, i) => {
           if (r[tmap['Event ID'] - 1] !== ev['Event ID']) return;
           const offset = Number(r[tmap['Offset Days'] - 1]);
-          const due = addDays_(ev['Date'], offset);
+          const due = taskDue_(ev, offset);
           tasksSheet.getRange(i + 2, tmap['Due Date']).setValue(due);
           tasksSheet.getRange(i + 2, tmap['Event Name']).setValue(name);
           timeline.push({ task: r[tmap['Task'] - 1], owner: r[tmap['Owner'] - 1], due: due, offset: offset, taskId: r[tmap['Task ID'] - 1], done: r[tmap['Done'] - 1] === true });
@@ -1461,7 +1469,10 @@ function previewChanges_(changes, targets) {
  */
 function applyChanges_(target, changes) {
   const tokens = changes.map((c, i) => '@@RS' + i + c.key + '@@');
-  const found = changes.map((c, i) => c.old ? swapText_(target, c.old, tokens[i]) : 0);
+  // A range contains its last day ("Friday 5 – Sunday 7 March 2027"), so a repeated run must not swap inside new text that is
+  // already there. Dates only: for times, "1:00 PM" inside "11:00 PM" is a different time, not the new text.
+  const kept = changes.map((c, i) => c.key === 'DATE' && c.old && c.new.indexOf(c.old) >= 0 ? swapText_(target, c.new, tokens[i]) : 0);
+  const found = changes.map((c, i) => kept[i] + (c.old ? swapText_(target, c.old, tokens[i]) : 0));
   changes.forEach((c, i) => swapText_(target, tokens[i], c.new));
 
   const problems = [];
@@ -1893,7 +1904,8 @@ function flushLog_() {
 function updateFingerprint_(ev, name) {
   const v = placeholderValues_(ev);
   return [name, fmt_(ev['Date'], 'yyyy-MM-dd'), v['{{START_TIME}}'], v['{{END_TIME}}'], v['{{VENUE}}'],
-    officerIds_(ev).join(','), String(ev['Semester (optional)'] || '')].join('|');
+    officerIds_(ev).join(','), String(ev['Semester (optional)'] || '')]
+    .concat(isMultiDay_(ev) ? [dayKey_(endDate_(ev))] : []).join('|');
 }
 
 // ---------------------------------------------------------------- public "upcoming events" list
@@ -1915,7 +1927,7 @@ function createOrRefreshPublicEvents() {
   }
 }
 
-/** Created events from today to N days ahead, soonest first: { shown (up to the max), total }. */
+/** Created events from today (or still running) to N days ahead, soonest first: { shown (up to the max), total }. */
 function publicEvents_(cfg) {
   const days = Math.max(1, Number(cfg['Public Events Days Ahead']) || 14);
   const max = Math.min(25, Math.max(1, Number(cfg['Public Events Max']) || 10));
@@ -1931,7 +1943,7 @@ function publicEvents_(cfg) {
       Object.keys(map).forEach(h => { ev[h] = r[map[h] - 1]; });
       if (ev['Status'] !== 'Created' || !ev['Event Name'] || !(ev['Date'] instanceof Date)) return;
       const d = startOfDay_(ev['Date']);
-      if (d < today || d > last) return;
+      if (startOfDay_(endDate_(ev)) < today || d > last) return;
       found.push(ev);
     });
   }
@@ -1942,7 +1954,7 @@ function publicEvents_(cfg) {
 function buildPublicPayload_(cfg) {
   const r = publicEvents_(cfg);
   const lines = r.shown.map(ev =>
-    '**' + fmt_(ev['Date'], 'EEE d MMM') + '**' + timeRange_(ev) + '\n' + cleanName_(ev['Event Name']) +
+    (isMultiDay_(ev) ? '**' + whenText_(ev, 'EEE d MMM') + '**' : '**' + fmt_(ev['Date'], 'EEE d MMM') + '**' + timeRange_(ev)) + '\n' + cleanName_(ev['Event Name']) +
     (ev['Venue'] ? ' · 📍 ' + ev['Venue'] : ''));
   let body = lines.length ? lines.join('\n\n') : 'No events in the next ' + (r.days === 14 ? 'two weeks' : r.days + ' days') + ' - check back soon!';
   if (r.total > r.shown.length) body += '\n\n…and ' + (r.total - r.shown.length) + ' more coming up';
@@ -2063,9 +2075,10 @@ function discordError_(res) {
 function discordEventPayload_(ev) {
   if (!ev['Event Name'] || !(ev['Date'] instanceof Date)) return { skip: 'no Event Name or Date' };
   const t = eventTimes_(ev);
+  if (t.allDay && timeParts_(ev['Start Time'])) return { skip: 'no End Time (blank or TBD - a multi-day Discord event needs one) - fill it in to get a Discord event' };
   if (t.allDay) return { skip: 'no Start Time (blank or TBD - Discord events need one) - fill it in to get a Discord event' };
   let end = t.end;
-  if (end <= t.start) end = new Date(end.getTime() + 86400000);   // finishes after midnight
+  if (end <= t.start) end = new Date(end.getTime() + 86400000);   // same start and end time: Discord needs an end after the start
   const desc = String(ev['Public Description'] || '').trim().slice(0, 1000);
   const payload = {
     name: String(ev['Event Name']).trim().slice(0, 100),
@@ -2454,7 +2467,7 @@ function esc_(x) {
 
 // ---------------------------------------------------------------- timeline
 
-function buildTimeline_(eventDate) {
+function buildTimeline_(ev) {
   const sh = ss_().getSheetByName(TAB.TEMPLATE);
   if (!sh || sh.getLastRow() < 2) return [];
   const map = ensureColumns_(sh, TEMPLATE_HEADERS);
@@ -2465,7 +2478,7 @@ function buildTimeline_(eventDate) {
     .map(r => {
       const offset = Number(cell(r, 'Offset Days'));
       return {
-        task: cell(r, 'Task'), owner: cell(r, 'Owner'), offset: offset, due: addDays_(eventDate, offset),
+        task: cell(r, 'Task'), owner: cell(r, 'Owner'), offset: offset, due: taskDue_(ev, offset),
         users: idsFrom_(cell(r, 'Discord Users')).join(', '), roles: idsFrom_(cell(r, 'Discord Roles')).join(', '),
         calTitle: normaliseTitleColour_(cell(r, 'Calendar Title'), cell(r, 'Colour'))[0],
         colour: normaliseTitleColour_(cell(r, 'Calendar Title'), cell(r, 'Colour'))[1],
@@ -2563,21 +2576,22 @@ function styleTable_(table) {
 
 // ---------------------------------------------------------------- clash check
 
-/** Returns human-readable clash descriptions for the event's date. */
+/** Returns human-readable clash descriptions for every day of the event. */
 function findClashes_(cfg, ev, currentRow, ownCalendarEventId) {
-  const date = ev['Date'];
+  const date = ev['Date'], lastDate = endDate_(ev), multi = isMultiDay_(ev);
   const out = [];
-  const dayStr = fmt_(date, 'yyyy-MM-dd');
+  const from = dayKey_(date), to = dayKey_(lastDate);
+  const onDay = d => multi ? ' (' + fmt_(d, 'EEE d MMM') + ')' : '';   // which day of a multi-day event clashes
   const taskCalIds = taskCalendarEventIds_(); // our own task entries are not clashes
 
   String(cfg['Clash Calendar IDs'] || '').split(',').map(s => s.trim()).filter(Boolean).forEach(id => {
     let cal = null;
     try { cal = CalendarApp.getCalendarById(id); } catch (e) { /* handled below */ }
     if (!cal) { out.push('(Could not read calendar ' + id + ' - are you subscribed to it?)'); return; }
-    cal.getEventsForDay(date).forEach(e => {
+    (multi ? cal.getEvents(startOfDay_(date), addDays_(lastDate, 1)) : cal.getEventsForDay(date)).forEach(e => {
       if (ownCalendarEventId && e.getId() === ownCalendarEventId) return;
       if (taskCalIds[e.getId()]) return;
-      out.push('Calendar "' + cal.getName() + '": ' + e.getTitle());
+      out.push('Calendar "' + cal.getName() + '": ' + e.getTitle() + onDay(e.getStartTime()));
     });
   });
 
@@ -2585,8 +2599,8 @@ function findClashes_(cfg, ev, currentRow, ownCalendarEventId) {
   const ext = ss.getSheetByName(TAB.EXTERNAL);
   if (ext && ext.getLastRow() > 1) {
     ext.getRange(2, 1, ext.getLastRow() - 1, 3).getValues().forEach(r => {
-      if (r[0] instanceof Date && fmt_(r[0], 'yyyy-MM-dd') === dayStr) {
-        out.push('Known external event: ' + r[1] + (r[2] ? ' (' + r[2] + ')' : ''));
+      if (r[0] instanceof Date && dayKey_(r[0]) >= from && dayKey_(r[0]) <= to) {
+        out.push('Known external event: ' + r[1] + (r[2] ? ' (' + r[2] + ')' : '') + onDay(r[0]));
       }
     });
   }
@@ -2598,8 +2612,10 @@ function findClashes_(cfg, ev, currentRow, ownCalendarEventId) {
       if (i + 2 === currentRow) return;
       const d = r[map['Date'] - 1];
       const status = r[map['Status'] - 1];
-      if (d instanceof Date && fmt_(d, 'yyyy-MM-dd') === dayStr && status !== 'Cancelled') {
-        out.push('Another event in this sheet: ' + r[map['Event Name'] - 1]);
+      if (!(d instanceof Date) || status === 'Cancelled') return;
+      const other = { 'Date': d, 'End Date': map['End Date'] ? r[map['End Date'] - 1] : '' };
+      if (dayKey_(d) <= to && dayKey_(endDate_(other)) >= from) {
+        out.push('Another event in this sheet: ' + r[map['Event Name'] - 1] + (multi || isMultiDay_(other) ? ' (' + whenText_(other, 'EEE d MMM') + ')' : ''));
       }
     });
   }
@@ -2608,14 +2624,20 @@ function findClashes_(cfg, ev, currentRow, ownCalendarEventId) {
 
 // ---------------------------------------------------------------- calendar
 
+/**
+ * When the event runs: { allDay: true, date, lastDate } or { allDay: false, start, end }. Start Time is on the first day, End
+ * Time on the last. A single-day event with no End Time gets 2 hours, and one that ends "before" it starts finishes after
+ * midnight. A multi-day event needs both times; otherwise it is all-day across its days.
+ */
 function eventTimes_(ev) {
-  const d = ev['Date'];
-  const st = timeParts_(ev['Start Time']);
-  if (!st) return { allDay: true, date: d };
-  const en = timeParts_(ev['End Time']);
-  const y = Number(fmt_(d, 'yyyy')), m = Number(fmt_(d, 'M')) - 1, day = Number(fmt_(d, 'd'));
-  const start = new Date(y, m, day, st[0], st[1]);
-  const end = en ? new Date(y, m, day, en[0], en[1]) : new Date(start.getTime() + 2 * 3600000);
+  const d = ev['Date'], last = endDate_(ev), multi = isMultiDay_(ev);
+  const st = timeParts_(ev['Start Time']), en = timeParts_(ev['End Time']);
+  if (!st || (multi && !en)) return { allDay: true, date: d, lastDate: last };
+  const at = (date, time, plusDays) =>
+    new Date(Number(fmt_(date, 'yyyy')), Number(fmt_(date, 'M')) - 1, Number(fmt_(date, 'd')) + (plusDays || 0), time[0], time[1]);
+  const start = at(d, st);
+  let end = en ? at(last, en) : new Date(start.getTime() + 2 * 3600000);
+  if (end < start) end = at(last, en, 1);
   return { allDay: false, start: start, end: end };
 }
 
@@ -2624,7 +2646,10 @@ function createCalendarEvent_(cfg, ev, name) {
   if (!cal) throw new Error('Cannot open the Club Calendar - check the ID in Config.');
   const t = eventTimes_(ev);
   const opts = { location: ev['Venue'] || '' };
-  const e = retry_(() => t.allDay ? cal.createAllDayEvent(name, t.date, opts) : cal.createEvent(name, t.start, t.end, opts), 'calendar event', true);
+  // the end of an all-day range is exclusive: the day after the last day
+  const e = retry_(() => t.allDay
+    ? (isMultiDay_(ev) ? cal.createAllDayEvent(name, startOfDay_(t.date), addDays_(t.lastDate, 1), opts) : cal.createAllDayEvent(name, t.date, opts))
+    : cal.createEvent(name, t.start, t.end, opts), 'calendar event', true);
   return e.getId();
 }
 
@@ -2636,17 +2661,19 @@ function updateCalendarEvent_(cfg, ev) {
   const t = eventTimes_(ev);
   retry_(() => {
     e.setTitle(cleanName_(ev['Event Name']));
-    if (t.allDay) e.setAllDayDate(t.date); else e.setTime(t.start, t.end);
+    if (t.allDay) e.setAllDayDates(startOfDay_(t.date), addDays_(t.lastDate, 1)); else e.setTime(t.start, t.end);
     e.setLocation(String(ev['Venue'] || ''));
   }, 'calendar update');
 
   const check = cal.getEventById(ev['Calendar Event ID']);
   const venueOk = check.getLocation() === String(ev['Venue'] || '');
   const timeOk = t.allDay
-    ? check.isAllDayEvent() && fmt_(check.getAllDayStartDate(), 'yyyy-MM-dd') === fmt_(t.date, 'yyyy-MM-dd')
+    ? check.isAllDayEvent() && dayKey_(check.getAllDayStartDate()) === dayKey_(t.date) &&
+      dayKey_(check.getAllDayEndDate()) === dayKey_(addDays_(t.lastDate, 1))
     : Math.abs(check.getStartTime() - t.start) < 60000 && Math.abs(check.getEndTime() - t.end) < 60000;
   return (timeOk && venueOk ? '✓' : '⚠') + ' Calendar: ' +
-    (t.allDay ? 'all-day ' + fmt_(t.date, 'EEE d MMM') : fmt_(t.start, 'EEE d MMM, h:mm a') + ' - ' + fmt_(t.end, 'h:mm a')) +
+    (t.allDay ? 'all-day ' + whenText_({ 'Date': t.date, 'End Date': t.lastDate }, 'EEE d MMM')
+      : fmt_(t.start, 'EEE d MMM, h:mm a') + ' - ' + fmt_(t.end, isMultiDay_(ev) ? 'EEE d MMM, h:mm a' : 'h:mm a')) +
     (ev['Venue'] ? ', ' + ev['Venue'] : '') + (timeOk && venueOk ? '' : ' (could not confirm the change - check the calendar)');
 }
 
@@ -2857,7 +2884,7 @@ function markDoneUrl_(base, taskId) {
 function buildDiscordContent_(ev, name, links, timeline, roles, base) {
   const lines = [
     '**' + name + '**',
-    ':calendar: ' + fmt_(ev['Date'], 'EEEE d MMMM yyyy') + timeRange_(ev) + (ev['Venue'] ? '  |  :round_pushpin: ' + ev['Venue'] : ''),
+    ':calendar: ' + whenText_(ev, 'EEEE d MMMM yyyy') + (ev['Venue'] ? '  |  :round_pushpin: ' + ev['Venue'] : ''),
     '',
   ];
   // only files that exist (each template is optional)
@@ -3003,7 +3030,7 @@ function postToThread_(cfg, threadId, content, mentions) {
 function placeholderValues_(ev) {
   return {
     '{{EVENT_NAME}}': String(ev['Event Name']),
-    '{{DATE}}': fmt_(ev['Date'], 'EEEE d MMMM yyyy'),
+    '{{DATE}}': dateText_(ev),
     '{{START_TIME}}': timeText_(ev['Start Time'], 'Start time TBD'),
     '{{END_TIME}}': timeText_(ev['End Time'], 'End time TBD'),
     '{{VENUE}}': String(ev['Venue'] || ''),
@@ -3296,6 +3323,50 @@ function timeRange_(ev) {
   return ', ' + f(s) + (e ? ' – ' + f(e) : '');
 }
 
+/**
+ * Last day of the event: End Date, or Date when End Date is blank, TBD or unusable (endDateProblem_ is what tells the
+ * user about an unusable one; the daily job just carries on with a single day).
+ */
+function endDate_(ev) {
+  const start = ev['Date'], end = ev['End Date'];
+  return end instanceof Date && dayKey_(end) > dayKey_(start) ? end : start;
+}
+
+function dayKey_(date) { return fmt_(date, 'yyyy-MM-dd'); }
+
+function isMultiDay_(ev) { return dayKey_(endDate_(ev)) !== dayKey_(ev['Date']); }
+
+/** Why the End Date cell can't be used, or '' when it is fine (blank or TBD = a single-day event). */
+function endDateProblem_(ev) {
+  const end = ev['End Date'];
+  if (isTbd_(end)) return '';
+  if (!(end instanceof Date)) return 'The End Date cell is not a real date. Leave it blank for a single-day event.';
+  if (dayKey_(end) < dayKey_(ev['Date'])) {
+    return 'The End Date (' + fmt_(end, 'EEE d MMM yyyy') + ') is before the Date (' + fmt_(ev['Date'], 'EEE d MMM yyyy') + '). Leave it blank for a single-day event.';
+  }
+  return '';
+}
+
+/** "Friday 5 March 2027", or "Friday 5 – Sunday 7 March 2027" for a multi-day event (month and year repeated only when they differ). */
+function dateText_(ev) {
+  const start = ev['Date'], end = endDate_(ev), full = 'EEEE d MMMM yyyy';
+  if (!isMultiDay_(ev)) return fmt_(start, full);
+  const same = p => fmt_(start, p) === fmt_(end, p);
+  return fmt_(start, same('yyyy-MM') ? 'EEEE d' : same('yyyy') ? 'EEEE d MMMM' : full) + ' – ' + fmt_(end, full);
+}
+
+/** Date(s) in the given pattern with the times: "Fri 5 Mar, 6:00 pm – 8:00 pm", or "Fri 5 Mar, 6:00 pm – Sun 7 Mar, 4:00 pm". */
+function whenText_(ev, pattern) {
+  if (!isMultiDay_(ev)) return fmt_(ev['Date'], pattern) + timeRange_(ev);
+  const at = (date, time) => fmt_(date, pattern) + timeRange_({ 'Start Time': time });
+  return at(ev['Date'], ev['Start Time']) + ' – ' + at(endDate_(ev), ev['End Time']);
+}
+
+/** A task's due date: positive offsets count from the event's last day, zero and negative ones from its first. */
+function taskDue_(ev, offset) {
+  return addDays_(offset > 0 ? endDate_(ev) : ev['Date'], offset);
+}
+
 function cleanName_(name) {
   return String(name).replace(/[\\/:*?"<>|]/g, '-').trim();
 }
@@ -3360,6 +3431,7 @@ function ensureEventColumns_(sheet) {
     if (h === 'Event Officers Discord IDs' || h === 'Discord Event ID') {
       sheet.getRange(2, col, Math.max(sheet.getMaxRows() - 1, 1), 1).setNumberFormat('@');
     }
+    if (h === 'End Date') sheet.getRange(2, col, Math.max(sheet.getMaxRows() - 1, 1), 1).setNumberFormat('ddd d mmm yyyy');
     if (APPLIED_HEADERS.indexOf(h) >= 0) {
       sheet.getRange(2, col, Math.max(sheet.getMaxRows() - 1, 1), 1).setNumberFormat('@');
       sheet.hideColumns(col);

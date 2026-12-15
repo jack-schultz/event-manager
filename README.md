@@ -11,6 +11,8 @@ Discord scheduled events. Everything runs inside Google Apps Script – there is
 - **One row, everything set up.** Fill in an event's name, date, time and venue, click **Create**, and you get the Drive
   folder, filled-in templates, a task timeline, calendar entries and a Discord post, instead of an hour of copying
   folders and pasting details.
+- **Multi-day events too.** Fill in the optional **End Date** for a hackathon or camp: still one row, one folder, one calendar
+  entry and one Discord post. Start Time is on the first day, End Time on the last.
 - **Changes flow everywhere.** Move the date or venue and **Update** fixes the docs, folder name, task due dates,
   calendars and Discord post for you.
 - **Nothing falls through the cracks.** Daily reminders ping the right people in each event's thread, with one-click
