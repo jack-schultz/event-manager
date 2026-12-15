@@ -44,6 +44,9 @@ time-driven triggers, a web app for "Mark done" links). Never propose anything n
   (right after `Auto ->`, red if overdue, green when all done) shows the same count. Refreshed at 8am, on Mark done, on Update,
   and by menu "Refresh task status now". Scope: Created events until all tasks done and last due 7+ days ago. Edits only when
   the hidden "Applied Post" MD5 fingerprint differs; archived thread (Discord 50083) = ↷ skipped, retried next run.
+- **Done tasks off the calendar** (Config `Remove Done Tasks From Calendar`, default `off`): `syncDoneTasks_` (Mark done, 8am,
+  "Refresh task status now") and `syncTaskCalendar_` (Update, Re-sync) delete done tasks' entries and write `removed` in the task's
+  Calendar Event ID; unticked tasks get a new entry. Never touches the event's own entry.
 - **Mark done web app** (`doGet`/`markTaskDone`): execute as owner, access "Anyone"; URL must end `/exec`. Works on the user's deployment.
 - **Log tab** (`log_`/`flushLog_`), **How to use** tab (`HELP_LINES`, rebuilt when `HELP_VERSION` changes),
   header notes (`HEADER_NOTES`).

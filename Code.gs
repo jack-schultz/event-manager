@@ -116,11 +116,11 @@ const HEADER_NOTES = {
   "Owner": "Who is responsible. Shown in reminders and the calendar entry.",
   "Due Date": "Event date + Offset Days. Update recalculates it, so change the event date rather than this cell.",
   "Offset Days": "Days from the event date (negative = before, positive = after). Used when you run Update.",
-  "Done": "Tick when the task is finished - reminders skip it. People can also tick it with the Mark done link in Discord.",
+  "Done": "Tick when the task is finished - reminders skip it. People can also tick it with the Mark done link in Discord. With Config > Remove Done Tasks From Calendar on, its calendar entry is removed too.",
   "Task ID": "Random ID used by the Mark done link. Don't edit.",
   "Calendar Title": "Title of this task's calendar entry. {{EVENT_NAME}} is replaced by the event's name.",
   "Colour": "Colour of this task's calendar entry (pick from the list in the Timeline Template).",
-  "Calendar Event ID": "The task's calendar entry. Don't edit.",
+  "Calendar Event ID": "The task's calendar entry (\"removed\" = taken off the calendar because the task is done). Don't edit.",
   "Done By": "Name entered on the Mark done page.",
   "Done At": "When the task was marked done with the Mark done link.",
   "Done By Email": "Google account of the person who used the Mark done link (only available for accounts in your Google Workspace domain).",
@@ -173,6 +173,7 @@ const CONFIG_GROUPS = [
     ['Discord Server ID', '', 'Optional. Right-click your server > Copy Server ID (needs Developer Mode). Used to build thread links. Blank = no Discord Thread links.'],
     ['Club Calendar ID', '', 'Optional. Calendar your events get added to (Calendar settings > Integrate calendar > Calendar ID). Blank = no calendar entry for the event.'],
     ['Task Calendar ID', '', 'Optional. Calendar that gets one all-day entry per task (recommended: a separate calendar, e.g. "Club Tasks"). Blank = use the Club Calendar (both blank = no task entries).'],
+    ['Remove Done Tasks From Calendar', 'off', 'Optional (default off). Type on or off. on = a task\'s calendar entry is removed once the task is done (also for tasks already done, including past events) and put back if you untick it. The event\'s own calendar entry always stays. off or blank = entries of done tasks stay.'],
     ['Clash Calendar IDs', '', 'Optional. Comma-separated IDs of calendars to check for clashes (your club + other clubs + uni). You must be subscribed to them. Blank = only the Known External Events tab and other rows are checked.'],
     ['Post Ping Role IDs', '', 'Optional. Discord role IDs to @mention in each new event\'s forum post, separated by commas (Server Settings > Roles > right-click > Copy Role ID). They are pinged once, when the post is made; later edits to the post do not ping again. Blank = no roles pinged.'],
     ['Web App URL', '', 'Optional. URL of the deployed web app (Deploy > New deployment > Web app). Adds a "Mark done" link to each Discord reminder and to each task in the timeline of each event forum post. Blank = no Mark done links.'],
@@ -317,7 +318,7 @@ function setupSheets() {
   );
 }
 
-const HELP_VERSION = '2026-12-11b';
+const HELP_VERSION = '2026-12-15';
 const HELP_LINES = [
  [
   "Club Event Manager - how to use this sheet",
@@ -480,6 +481,10 @@ const HELP_LINES = [
   "p"
  ],
  [
+  "- To take finished tasks off the calendar, set Config > Remove Done Tasks From Calendar to on. The Mark done link removes the task's entry straight away; a tick made here is picked up at 8am or by Events > Refresh task status now. Untick the task and its entry comes back the same way. The event's own calendar entry always stays.",
+  "p"
+ ],
+ [
   "- To change standard tasks, edit the Timeline Template tab. Offset Days is relative to the event date (negative = before, positive = after). Changes only affect events created afterwards; edit the Tasks tab for events that already exist.",
   "p"
  ],
@@ -576,7 +581,7 @@ const HELP_LINES = [
   "p"
  ],
  [
-  "- Re-sync task calendar for selected event: rewrite that event's task calendar entries (titles, colours, dates) without a full update.",
+  "- Re-sync task calendar for selected event: rewrite that event's task calendar entries (titles, colours, dates) without a full update. Done tasks are taken off if Config > Remove Done Tasks From Calendar is on.",
   "p"
  ],
  [
@@ -1235,7 +1240,7 @@ function updateSelectedEvent() {
       const r = syncTaskCalendar_(cfg, ev['Event ID'], name, ev['Folder']);
       if (!r) return '';
       if (r.problems.length) { failed = true; return '⚠ Task calendar: ' + r.problems.join('; '); }
-      return '✓ Task calendar: ' + r.updated + ' updated' + (r.created ? ', ' + r.created + ' created' : '');
+      return '✓ Task calendar: ' + r.updated + ' updated' + (r.created ? ', ' + r.created + ' created' : '') + (r.removed ? ', ' + r.removed + ' removed (done)' : '');
     });
     step('Timeline tab', () => {
       const id = idFromUrl_(ev['Event Details']);
@@ -1380,7 +1385,7 @@ function resyncTaskCalendar() {
     const r = syncTaskCalendar_(cfg, ev['Event ID'], cleanName_(ev['Event Name']), ev['Folder']);
     if (!r) { ui.alert('No calendar is set. Add a Task Calendar ID or Club Calendar ID on the Config tab.'); return; }
     ui.alert((r.problems.length ? 'Task calendar synced with problems' : 'Task calendar synced') + '\n\n' +
-      r.updated + ' updated, ' + r.created + ' created' + (r.problems.length ? '\n\n⚠ ' + r.problems.join('\n⚠ ') : ''));
+      r.updated + ' updated, ' + r.created + ' created' + (r.removed ? ', ' + r.removed + ' removed (done)' : '') + (r.problems.length ? '\n\n⚠ ' + r.problems.join('\n⚠ ') : ''));
   } catch (e) {
     ui.alert('Sync failed:\n\n' + e.message);
   }
@@ -1588,7 +1593,7 @@ function deleteSelectedEvent() {
         for (let i = all.length - 1; i >= 1; i--) {
           if (all[i][tmap['Event ID'] - 1] !== ev['Event ID']) continue;
           const cid = all[i][tmap['Calendar Event ID'] - 1];
-          if (taskCal && cid) {
+          if (taskCal && cid && cid !== TASK_ENTRY_REMOVED) {
             try { const ce = taskCal.getEventById(cid); if (ce) ce.deleteEvent(); }
             catch (e) { notes.push('Could not remove calendar entry for "' + all[i][tmap['Task'] - 1] + '": ' + e.message); }
           }
@@ -1677,6 +1682,8 @@ function sendDueReminders() {
   } catch (e) { log_('discord events', '', '', 'FAILED', e.message); }
   try { refreshTaskStatus_(getConfig_()); }       // Open Tasks column + forum post timelines (ticks made on the Tasks tab, newly overdue tasks)
   catch (e) { log_('task status', '', '', 'FAILED', e.message); }
+  try { syncDoneTasks_(getConfig_()); }           // calendar entries of done tasks (Config > Remove Done Tasks From Calendar)
+  catch (e) { log_('task calendar', '', '', 'FAILED', e.message); }
   flushLog_();
   if (err) throw err;
 }
@@ -2416,6 +2423,8 @@ function markTaskDone(taskId, who) {
         if (out.kind === 'failed' || out.kind === 'skipped') log_('task status', v[m['Event Name'] - 1], out.kind, out.kind === 'failed' ? 'FAILED' : 'skipped', out.line);
       }
     } catch (err) { Logger.log('Task status refresh failed: ' + err); }
+    try { syncDoneTasks_(getConfig_(), v[m['Event ID'] - 1]); }   // takes the task off the calendar, if that is switched on
+    catch (err) { log_('task calendar', v[m['Event Name'] - 1], v[m['Task'] - 1], 'FAILED', err.message); }
     log_('mark done', v[m['Event Name'] - 1], v[m['Task'] - 1], 'ok', 'by ' + name);
     return 'Marked done ✓ - thanks, ' + name + '!';
   } finally {
@@ -2791,10 +2800,23 @@ function refreshTaskStatusNow() {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(10000)) { notify_('Another run is in progress. Try again in a moment.'); return; }
   try {
-    const r = refreshTaskStatus_(getConfig_()), c = r.counts;
+    const cfg = getConfig_();
+    const r = refreshTaskStatus_(cfg), c = r.counts;
+    let calNote = '';
+    try {
+      const d = syncDoneTasks_(cfg);
+      if (d) {
+        calNote = '\n\nTask calendar: ' + d.removed + ' done task(s) removed, ' + d.restored + ' put back' +
+          (d.left ? '. Out of time - run it again to finish.' : '') + (d.problems.length ? '\n⚠ ' + d.problems.slice(0, 10).join('\n⚠ ') : '');
+      }
+    } catch (e) {
+      log_('task calendar', '', '', 'FAILED', e.message);
+      calNote = '\n\n⚠ Task calendar: ' + e.message;
+    }
     notify_('Task status: ' + c.updated + ' post(s) updated, ' + c.unchanged + ' already up to date, ' + c.skipped + ' skipped (archived thread)' +
       (c.failed ? ', ' + c.failed + ' FAILED' : '') + '. Open Tasks column refreshed.' +
       (c.left ? '\n\n' + c.left + ' event(s) not reached (out of time) - run it again.' : '') +
+      calNote +
       (r.lines.length ? '\n\n' + r.lines.slice(0, 30).join('\n') + (r.lines.length > 30 ? '\n…see the Log tab for the rest' : '') : ''));
   } catch (e) {
     log_('task status', '', '', 'FAILED', e.message);
@@ -3424,13 +3446,85 @@ function taskCalendar_(cfg) {
   return cal;
 }
 
+/** Written in a task's Calendar Event ID when its entry was taken off the calendar because the task is done. */
+const TASK_ENTRY_REMOVED = 'removed';
+
+/** Config > Remove Done Tasks From Calendar is switched on (off / blank / anything else = off). */
+function removeDoneTasks_(cfg) {
+  return /^(on|yes|true)$/i.test(String(cfg['Remove Done Tasks From Calendar'] || '').trim());
+}
+
+/** Deletes one task's calendar entry and marks its row. An entry that is already gone is fine; any other error keeps the ID for a retry. */
+function removeTaskEntry_(cal, sh, rowNum, tmap, calId) {
+  try {
+    retry_(() => { const ce = cal.getEventById(calId); if (ce) ce.deleteEvent(); }, 'task calendar remove');
+  } catch (e) {
+    if (!/already been deleted|does not exist|not found/i.test(String(e && e.message))) throw e;
+  }
+  sh.getRange(rowNum, tmap['Calendar Event ID']).setValue(TASK_ENTRY_REMOVED);
+}
+
+/**
+ * With Config > Remove Done Tasks From Calendar on: removes the calendar entries of done tasks, and puts back those of
+ * tasks that were unticked again (Created events only). One event, or all without eventId. The rest waits for the next run
+ * when time runs out. Returns { removed, restored, left, problems[] }, or null when switched off / no calendar.
+ */
+function syncDoneTasks_(cfg, eventId) {
+  if (!removeDoneTasks_(cfg)) return null;
+  const sh = ss_().getSheetByName(TAB.TASKS);
+  if (!sh) return null;
+  const tmap = headerMap_(sh);
+  if (!tmap['Event ID'] || !tmap['Calendar Event ID']) return null;
+  const cal = taskCalendar_(cfg);
+  if (!cal) return null;
+  const out = { removed: 0, restored: 0, left: false, problems: [] };
+  const last = lastDataRow_(sh, tmap['Event ID']);
+  if (last < 2) return out;
+
+  const restore = {};
+  sh.getRange(2, 1, last - 1, sh.getLastColumn()).getValues().forEach((r, i) => {
+    const id = r[tmap['Event ID'] - 1], calId = r[tmap['Calendar Event ID'] - 1];
+    if (!id || !calId || (eventId && id !== eventId)) return;
+    const done = r[tmap['Done'] - 1] === true;
+    if (!done) { if (calId === TASK_ENTRY_REMOVED) restore[id] = true; return; }
+    if (calId === TASK_ENTRY_REMOVED) return;
+    if (tooLate_()) { out.left = true; return; }
+    const name = r[tmap['Event Name'] - 1], task = r[tmap['Task'] - 1];
+    try {
+      removeTaskEntry_(cal, sh, i + 2, tmap, calId);
+      out.removed++;
+      log_('task calendar', name, task, 'ok', 'done - calendar entry removed');
+    } catch (e) {
+      out.problems.push(name + ' - ' + task + ': ' + e.message);
+      log_('task calendar', name, task, 'FAILED', e.message);
+    }
+  });
+
+  Object.keys(restore).forEach(id => {
+    const found = eventRowById_(id);
+    if (!found || found.ev['Status'] !== 'Created') return;
+    if (tooLate_()) { out.left = true; return; }
+    const name = cleanName_(found.ev['Event Name']);
+    try {
+      const r = syncTaskCalendar_(cfg, id, name, found.ev['Folder']);
+      out.restored += r.created;
+      r.problems.forEach(p => out.problems.push(name + ' - ' + p));
+      log_('task calendar', name, '', r.problems.length ? 'FAILED' : 'ok', r.problems.join('; ') || r.created + ' entry(s) put back (no longer done)');
+    } catch (e) {
+      out.problems.push(name + ': ' + e.message);
+      log_('task calendar', name, '', 'FAILED', e.message);
+    }
+  });
+  return out;
+}
+
 function taskCalendarEventIds_() {
   const out = {};
   const sh = ss_().getSheetByName(TAB.TASKS);
   if (!sh) return out;
   const map = headerMap_(sh);
   if (!map['Calendar Event ID']) return out;
-  sh.getRange(1, map['Calendar Event ID'], sh.getMaxRows(), 1).getValues().forEach(r => { if (r[0]) out[r[0]] = true; });
+  sh.getRange(1, map['Calendar Event ID'], sh.getMaxRows(), 1).getValues().forEach(r => { if (r[0] && r[0] !== TASK_ENTRY_REMOVED) out[r[0]] = true; });
   return out;
 }
 
@@ -3448,7 +3542,8 @@ function taskCalDescription_(cfg, taskName, owner, eventName, folderUrl, taskId)
 
 /**
  * Creates or updates one all-day calendar entry per task of the event (title, colour, date, description),
- * then re-reads each to confirm. Returns { created, updated, problems[] } or null if no calendar is configured.
+ * then re-reads each to confirm. Done tasks lose their entry instead when Config > Remove Done Tasks From Calendar is on.
+ * Returns { created, updated, removed, problems[] } or null if no calendar is configured.
  */
 function syncTaskCalendar_(cfg, eventId, eventName, folderUrl) {
   const cal = taskCalendar_(cfg);
@@ -3457,7 +3552,8 @@ function syncTaskCalendar_(cfg, eventId, eventName, folderUrl) {
   ensureColumns_(sh, TASK_HEADERS);
   ensureTaskIds_(sh);
   const tmap = headerMap_(sh);
-  const out = { created: 0, updated: 0, problems: [] };
+  const out = { created: 0, updated: 0, removed: 0, problems: [] };
+  const removeDone = removeDoneTasks_(cfg);
   const last = lastDataRow_(sh, tmap['Event ID']);
   if (last < 2) return out;
 
@@ -3477,6 +3573,14 @@ function syncTaskCalendar_(cfg, eventId, eventName, folderUrl) {
     if (r[tmap['Event ID'] - 1] !== eventId) return;
     const rowNum = i + 2;
     const taskName = String(r[tmap['Task'] - 1]);
+    const storedId = r[tmap['Calendar Event ID'] - 1];
+    const calId = storedId === TASK_ENTRY_REMOVED ? '' : storedId;
+    if (removeDone && r[tmap['Done'] - 1] === true) {
+      if (!calId) return;
+      try { removeTaskEntry_(cal, sh, rowNum, tmap, calId); out.removed++; }
+      catch (e) { out.problems.push(taskName + ': ' + e.message); }
+      return;
+    }
     const due = r[tmap['Due Date'] - 1];
     if (!(due instanceof Date)) return;
 
@@ -3500,7 +3604,6 @@ function syncTaskCalendar_(cfg, eventId, eventName, folderUrl) {
 
     try {
       let ce = null;
-      const calId = r[tmap['Calendar Event ID'] - 1];
       if (calId) { try { ce = cal.getEventById(calId); } catch (e) { ce = null; } }
       if (ce) {
         retry_(() => { ce.setTitle(title); ce.setAllDayDate(due); ce.setDescription(desc); }, 'task calendar: ' + taskName);

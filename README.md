@@ -115,6 +115,7 @@ token from step 4). Each row's note says what a blank value means:
 | Semester Start Months | optional (default `1,7`) – months semesters start, or `none` |
 | Tag: Semester 1 / Tag: Semester 2 / Tag: &lt;year&gt; | optional – forum tag IDs |
 | Club Calendar ID, Task Calendar ID | optional – Calendar settings > Integrate calendar > Calendar ID |
+| Remove Done Tasks From Calendar | optional (default `off`) – `on` removes a task's calendar entry once it is done; the event's own entry stays |
 | Clash Calendar IDs | optional, comma-separated; you must be subscribed to them |
 | Public Events Webhook URL | optional – public text channel webhook |
 | Discord Events Server ID | optional – public server ID |
