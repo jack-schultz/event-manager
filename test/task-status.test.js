@@ -57,8 +57,8 @@ test('timeline shows done / overdue / open markers and a progress count', () => 
   assert.match(text, /• ✅ ~~.*Old done~~/);
   assert.doesNotMatch(text, /t=a\b/);
   assert.match(text, /• ⚠️ .*Late — \[Mark done\]\(<https:\/\/x\/exec\?t=b>\)/);
-  assert.match(text, /• ⬜ .*Today — \[Mark done\]/, 'due today is open, not overdue');
-  assert.match(text, /• ⬜ .*Later/);
+  assert.match(text, /• ◽ .*Today — \[Mark done\]/, 'due today is open, not overdue');
+  assert.match(text, /• ◽ .*Later/);
   assert.doesNotMatch(text, /❌/);
   assert.match(ctx.buildDiscordContent_(EV, 'Quiz', {}, [], []), /\*\*Timeline\*\*$/, 'no count without tasks');
 });
@@ -72,7 +72,7 @@ test('2000-character fallback still drops the links and keeps every task with th
   assert.doesNotMatch(text, /Mark done/);
   assert.match(text, /\(2\/20 done\)/);
   assert.match(text, /⚠️ .*Task 2/);
-  assert.match(text, /⬜ .*Task 19/);
+  assert.match(text, /◽ .*Task 19/);
 });
 
 test('refresh edits the post once, then only again when something changed; Open Tasks cell text and colour', () => {

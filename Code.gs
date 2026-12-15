@@ -319,7 +319,7 @@ function setupSheets() {
   );
 }
 
-const HELP_VERSION = '2026-12-15b';
+const HELP_VERSION = '2026-12-15c';
 const HELP_LINES = [
  [
   "Club Event Manager - how to use this sheet",
@@ -418,7 +418,7 @@ const HELP_LINES = [
   "p"
  ],
  [
-  "- A post in your Discord forum channel with the semester and year tags, links, the date and venue, the officers, the roles in Config > Post Ping Role IDs (pinged once, when the post is made) and the timeline: a progress count (e.g. 3/7 done) and each task as ✅ done (struck through), ⚠️ overdue or ⬜ open, open tasks with a Mark done link if Config > Web App URL is set. The timeline is kept current at 8am, right after a Mark done link is used, on Update event and by Events > Refresh task status now (only edited when something changed; an archived thread is skipped until someone posts in it). The Open Tasks column on the Events tab shows the same count.",
+  "- A post in your Discord forum channel with the semester and year tags, links, the date and venue, the officers, the roles in Config > Post Ping Role IDs (pinged once, when the post is made) and the timeline: a progress count (e.g. 3/7 done) and each task as ✅ done (struck through), ⚠️ overdue or ◽ open, open tasks with a Mark done link if Config > Web App URL is set. The timeline is kept current at 8am, right after a Mark done link is used, on Update event and by Events > Refresh task status now (only edited when something changed; an archived thread is skipped until someone posts in it). The Open Tasks column on the Events tab shows the same count.",
   "p"
  ],
  [
@@ -2878,7 +2878,7 @@ function markDoneUrl_(base, taskId) {
 
 /**
  * First message of the forum post. The timeline heading shows progress ("3/7 done"); each task is ✅ done (struck through),
- * ⚠️ overdue or ⬜ open, and open tasks get a Mark done link when Config > Web App URL is set (base). If the links would push
+ * ⚠️ overdue or ◽ open, and open tasks get a Mark done link when Config > Web App URL is set (base). If the links would push
  * it past Discord's 2000 characters they are left out.
  */
 function buildDiscordContent_(ev, name, links, timeline, roles, base) {
@@ -2898,11 +2898,11 @@ function buildDiscordContent_(ev, name, links, timeline, roles, base) {
   const today = startOfDay_(new Date());
   const c = taskCounts_(timeline, today);
   lines.push('', '**Timeline**' + (c.total ? ' (' + c.done + '/' + c.total + ' done)' : ''));
-  // ✅ done (struck through), ⚠️ overdue (open and due before today), ⬜ open
+  // ✅ done (struck through), ⚠️ overdue (open and due before today), ◽ open
   const timelineLines = withLinks => timeline.map(t => {
     const text = fmt_(t.due, 'EEE d MMM') + ' — ' + t.task + (t.owner ? ' (' + t.owner + ')' : '');
     if (t.done) return '• ✅ ~~' + text + '~~';
-    const marker = t.due instanceof Date && t.due < today ? '⚠️' : '⬜';
+    const marker = t.due instanceof Date && t.due < today ? '⚠️' : '◽';
     const url = withLinks ? markDoneUrl_(base, t.taskId) : '';
     return '• ' + marker + ' ' + text + (url ? ' — [Mark done](<' + url + '>)' : '');
   });

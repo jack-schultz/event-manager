@@ -45,7 +45,7 @@ time-driven triggers, a web app for "Mark done" links). Never propose anything n
   time; PATCHes when the hidden "Applied Discord Event" fingerprint differs; deletes on Cancelled / Delete event. Create/Update
   sync their row immediately. "Discord Event ID" column. Token in Script Properties `DISCORD_BOT_TOKEN` (menu "Set Discord bot token").
 - **Live task status** (`refreshTaskStatus_` / `refreshEventStatus_`): the forum post's first message shows
-  `**Timeline** (n/m done)` with ✅ done (struck) / ⚠️ overdue / ⬜ open + Mark done links; the Events "Open Tasks" column
+  `**Timeline** (n/m done)` with ✅ done (struck) / ⚠️ overdue / ◽ open + Mark done links; the Events "Open Tasks" column
   (right after `Auto ->`, red if overdue, green when all done) shows the same count. Refreshed at 8am, on Mark done, on Update,
   and by menu "Refresh task status now". Scope: Created events until all tasks done and last due 7+ days ago. Edits only when
   the hidden "Applied Post" MD5 fingerprint differs; archived thread (Discord 50083) = ↷ skipped, retried next run.
